@@ -1,3 +1,33 @@
+# HydraPace Workspace Rules
+
+@SPEC.md
+
+## Project Identity & Architecture
+- **Product:** HydraPace (MVP v1.0) — local-first, offline-first hydration pacing app for iOS, Android, and Web preview.
+- **Stack:** React Native + Expo SDK 58 (Continuous Native Generation / Prebuild) + Expo Router (`src/app/`) + TypeScript (`strict: true`, `noUncheckedIndexedAccess: true`).
+- **Storage & State:** Local SQLite (`expo-sqlite` + Drizzle ORM in `src/data/`, with `localStorage` `.web.ts` adapter for Web preview) and Zustand (`src/store/`) as a thin reactive bridge.
+- **Styling:** NativeWind v4.2.7 (Tailwind CSS 3) with full Mineral Daylight (Light) and Midnight Reef (Dark) themes. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and `.agents/rules/ui-design-system.md`.
+- **Native Capabilities:** `@notifee/react-native` (exact alarms & background action handlers), `react-native-health`, `react-native-health-connect` v5.2, `react-native-purchases`, and Expo Config Plugin (`src/plugins/withHydraPaceNative.ts`).
+
+## Hard Invariants (Never Violate)
+1. **Strict Domain Isolation:** All business logic (pacing windows, bedtime cutoff, beverage multipliers, dynamic goal math, adaptive backoff, streak freezes, Health Sync deduplication, insights) MUST live in pure TypeScript modules under `src/domain/` with ZERO imports from `react`, `react-native`, `expo*`, `drizzle-orm`, `@notifee/*`, or network APIs.
+2. **100% Domain Test Coverage:** `src/domain/**/*.ts` MUST maintain 100% statements, branches, functions, and lines coverage in Jest.
+3. **Zero Raw SQL & Zero Unsafe Types:** Use Drizzle ORM query builders exclusively in `src/data/`. Never use `any`, `@ts-ignore`, `@ts-expect-error`, or unvalidated external API payloads.
+4. **No Polling Timers for Reminders:** Never use `setInterval` or `BackgroundFetch` for reminder delivery. Use Notifee exact timestamp triggers (`SCHEDULE_EXACT_ALARM` + `RECEIVE_BOOT_COMPLETED`) and never schedule past `cutoffTime`.
+5. **Product Negative Constraints:** NEVER add ads, ad SDKs, tracking/analytics SDKs, auth/login screens, cloud sync backends, standalone watchOS/Wear OS targets, social feeds, virtual pets, or AI camera/meal scanning.
+6. **CNG Only:** Never hand-edit `ios/` or `android/` folders. Put all native permissions, entitlements, App Groups, Live Activity flags, and boot receivers in `src/plugins/withHydraPaceNative.ts` and `app.config.ts`.
+7. **Always-On Verification Gate:** After every code change, run `npx tsc --noEmit && npm run test:coverage` and resolve every error before reporting completion. Use the `hydrapace-verify` skill for full end-to-end checks.
+
+## Reference Docs & Skills
+- Product & Technical Spec: `SPEC.md`
+- 4-Phase Roadmap: `docs/IMPLEMENTATION_PLAN.md`
+- Visual Design System: `docs/DESIGN_SYSTEM.md`
+- Domain Rules: `.agents/rules/domain-isolation.md`
+- UI Rules: `.agents/rules/ui-design-system.md`
+- Verification Skill: `.agents/skills/hydrapace-verify/SKILL.md`
+- Native Prebuild Skill: `.agents/skills/hydrapace-native-prebuild/SKILL.md`
+
+<!-- Expo SDK 58 template guidance preserved below -->
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
@@ -57,22 +87,6 @@ Both commands print the docs root and the selected SDK’s API reference directo
 
 Each worktree gets its own device: `dev` and `smoke` create or reuse a simulator or emulator bound to this worktree, and `navigate` and the `runtime:*` commands use that device. Agents in parallel worktrees do not share one.
 Run `npx @expo/agent-cli dev --ios` (or `--android`) before `navigate`, `runtime:reload` or `runtime:stop`, or they refuse with `NO_BOUND_DEVICE` and name the command. Never boot, shut down or delete a simulator named `agent-cli …` yourself, and never kill an emulator instance started with `-read-only`; it may be bound to another worktree.
-
-## Expo skills
-
-For work on Expo apps or Expo Services, start with the `expo-overview` skill. If unavailable, ask the user whether to run `npx @expo/agent-cli agents:setup` to install Expo skills for their user account. Then read any relevant package skills listed below.
-
-<!-- BEGIN EXPO PACKAGE SKILLS -->
-
-## Package skills
-
-No package skills are available.
-
-Run `npx @expo/agent-cli skills:sync` after changing dependencies to refresh this index. Run `npx @expo/agent-cli skills:list` to see available package skills.
-
-<!-- END EXPO PACKAGE SKILLS -->
-
-Commands end with a `Suggested next:` section — suggested follow-up commands, not required steps. Run one only when it serves your current goal.
 
 ## Feedback
 
