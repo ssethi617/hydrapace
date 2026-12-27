@@ -6,7 +6,7 @@
   <p>Built with Expo SDK 58, React Native, TypeScript (strict), Drizzle SQLite, NativeWind, Notifee exact alarms, and two-way HealthKit / Health Connect sync.</p>
 
   <p>
-    <a href="https://github.com/ssethi617/hydrapace/releases/download/v1.0.0/HydraPace-v1.0.0.apk"><strong>Download Android APK (v1.0.0 · 61.0 MB)</strong></a>
+    <a href="https://github.com/ssethi617/hydrapace/raw/apk-release/HydraPace-v1.0.0.apk"><strong>Download Android APK (v1.0.0 · 61.0 MB)</strong></a>
     &nbsp;·&nbsp;
     <a href="https://github.com/ssethi617/hydrapace/releases/tag/v1.0.0">Release Notes</a>
     &nbsp;·&nbsp;
@@ -23,13 +23,15 @@
 | Field | Value |
 | :--- | :--- |
 | **Release** | [`v1.0.0`](https://github.com/ssethi617/hydrapace/releases/tag/v1.0.0) |
-| **APK Asset** | [`HydraPace-v1.0.0.apk`](https://github.com/ssethi617/hydrapace/releases/download/v1.0.0/HydraPace-v1.0.0.apk) (`63,955,934` bytes / 61.0 MB) |
+| **APK Asset** | [`HydraPace-v1.0.0.apk`](https://github.com/ssethi617/hydrapace/raw/apk-release/HydraPace-v1.0.0.apk) (`63,955,934` bytes / 61.0 MB) |
 | **Package ID** | `com.hydrapace.app` (`versionCode 1`, `versionName 1.0.0`) |
 | **Android Support** | Android 8.0+ (`minSdkVersion 26`) · `targetSdkVersion 36` · `compileSdkVersion 37` |
 | **Architectures** | `arm64-v8a`, `armeabi-v7a` (embedded Hermes JS bundle, no dev server needed) |
 | **Signature** | APK Signature Scheme v2 verified (`apksigner verify --verbose`, signed with Android debug keystore for sideloading) |
 | **SHA-256** | `bbc719ac591c80ad750395d1f047f42672a7bfe300687c2cd4bfd24420a0bbe5` |
 
+> **Hosting note:** The APK binary is stored on the dedicated orphan [`apk-release`](https://github.com/ssethi617/hydrapace/tree/apk-release) branch (alongside `SHA256SUMS.txt`) so `main` stays lightweight for cloning and development.
+>
 > **Sideloading on Android:** Download the APK directly onto your phone, tap it, enable **Install unknown apps** when prompted, and complete the 4-step setup to grant exact alarms, battery optimization exemption, and Health Connect permissions.
 
 ---
