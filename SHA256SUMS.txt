@@ -1,1 +1,1 @@
-bbc719ac591c80ad750395d1f047f42672a7bfe300687c2cd4bfd24420a0bbe5  HydraPace-v1.0.0.apk
+44dccc6f0ab02c026a9dffb7571f5557f01502cc5edb8d417f5ba75233fce052  HydraPace-v1.0.1.apk
