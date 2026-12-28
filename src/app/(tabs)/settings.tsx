@@ -7,6 +7,7 @@ import {
   RotateCcw,
   Sparkles,
   Sun,
+  Volume2,
 } from 'lucide-react-native';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,9 +46,14 @@ export default function SettingsScreen() {
   const widgetSnapshot = useHydraStore((s) => s.widgetSnapshot);
   const statusBanner = useHydraStore((s) => s.statusBanner);
   const isBusy = useHydraStore((s) => s.isBusy);
+  const ambientSoundEnabled = useHydraStore((s) => s.ambientSoundEnabled);
+  const soundEffectsEnabled = useHydraStore((s) => s.soundEffectsEnabled);
 
   const updateProfile = useHydraStore((s) => s.updateProfile);
   const setThemeMode = useHydraStore((s) => s.setThemeMode);
+  const toggleAmbientSound = useHydraStore((s) => s.toggleAmbientSound);
+  const toggleSoundEffects = useHydraStore((s) => s.toggleSoundEffects);
+  const logDrink = useHydraStore((s) => s.logDrink);
   const togglePro = useHydraStore((s) => s.togglePro);
   const syncHealthNow = useHydraStore((s) => s.syncHealthNow);
   const refreshWeather = useHydraStore((s) => s.refreshWeather);
@@ -73,7 +79,7 @@ export default function SettingsScreen() {
         contentContainerStyle={{
           paddingHorizontal: 18,
           paddingTop: 10,
-          paddingBottom: 36,
+          paddingBottom: 112,
           gap: 15,
         }}
       >
@@ -459,8 +465,74 @@ export default function SettingsScreen() {
           )}
         </View>
 
+        {/* Sensory Audio */}
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: 22,
+            padding: 16,
+            borderWidth: 1,
+            borderColor: colors.border,
+            gap: 12,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Volume2 size={16} color={colors.primary} />
+            <Text style={{ fontFamily: FONT_FAMILY.bold, fontSize: 14, color: colors.ink }}>
+              Aquarium Audio &amp; Haptics
+            </Text>
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 13, color: colors.ink }}>
+                Ambient Water Stream
+              </Text>
+              <Text style={{ fontFamily: FONT_FAMILY.medium, fontSize: 11.5, color: colors.inkSecondary }}>
+                Gentle looping rain &amp; stream soundscape
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Toggle ambient water stream"
+              value={ambientSoundEnabled}
+              onValueChange={(val) => {
+                toggleAmbientSound(val).catch(() => {});
+              }}
+              trackColor={{ false: colors.border, true: colors.primary }}
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 13, color: colors.ink }}>
+                Pour, Chime &amp; Slosh SFX
+              </Text>
+              <Text style={{ fontFamily: FONT_FAMILY.medium, fontSize: 11.5, color: colors.inkSecondary }}>
+                Audio cues for pouring, droplet chimes, and tilting past 15°
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Toggle aquarium sound effects"
+              value={soundEffectsEnabled}
+              onValueChange={(val) => {
+                toggleSoundEffects(val).catch(() => {});
+              }}
+              trackColor={{ false: colors.border, true: colors.primary }}
+            />
+          </View>
+        </View>
+
         {/* Live shared widget snapshot preview */}
-        <WidgetPreviewCard snapshot={widgetSnapshot} />
+        <WidgetPreviewCard
+          snapshot={widgetSnapshot}
+          onQuickLog={() => {
+            logDrink({
+              rawVolumeMl: profile.primaryContainerMl,
+              beverageType: 'water',
+              source: 'widget',
+            }).catch(() => {});
+          }}
+        />
 
         {/* Android battery & exact alarm diagnostic */}
         <AndroidBatteryCard

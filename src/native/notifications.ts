@@ -9,10 +9,13 @@ import notifee, {
 import { Platform } from 'react-native';
 
 import {
+  buildAquariumNotificationCopy,
+  buildDailySummaries,
   calculateDynamicGoal,
   calculateNextReminder,
   createDrinkLogRecord,
   evaluatePacingStatus,
+  evaluateStreakHistory,
   filterLogsForDate,
   formatVolumeCompact,
   reduceBackoffEvent,
@@ -110,17 +113,25 @@ export async function scheduleExactPacingReminder(
     return null;
   }
 
-  const windowLabel = plan.targetWindow
-    ? plan.targetWindow.charAt(0).toUpperCase() + plan.targetWindow.slice(1)
-    : 'Daily';
-  const remainingText = formatVolumeCompact(pacing.remainingGoalMl, profile.unit);
-  const title = `${windowLabel} pace check-in`;
-  const body = `${remainingText} remaining before ${pacing.cutoffTime} cutoff. Tap to log without opening the app.`;
+  const targetWin = plan.targetWindow
+    ? pacing.windows.find((w) => w.name === plan.targetWindow)
+    : undefined;
+  const { title, body } = buildAquariumNotificationCopy({
+    window: plan.targetWindow,
+    primaryContainerMl: profile.primaryContainerMl,
+    remainingWindowMl: targetWin ? targetWin.deficitMl : pacing.remainingGoalMl,
+    unit: profile.unit,
+    cutoffTime: pacing.cutoffTime,
+  });
+  const deepLink = `hydrapace://log?amount=${profile.primaryContainerMl}&beverage=water&source=notification`;
 
   const notification = {
     id: PACING_TRIGGER_ID,
     title,
     body,
+    data: {
+      deepLink,
+    },
     android: {
       channelId: PACING_CHANNEL_ID,
       importance: AndroidImportance.HIGH,
@@ -276,8 +287,31 @@ async function handleBackgroundEvent(event: Event): Promise<void> {
     lastReason: nextPlan.reason,
   });
 
+  const checkins = await repo.listDailyCheckins();
+  const summaries = buildDailySummaries({
+    logs: allLogs,
+    checkins,
+    dailyGoalMl: goal.totalGoalMl,
+    endDate: now,
+    daysCount: 30,
+  });
+  const streak = evaluateStreakHistory(
+    summaries.map((s) => ({
+      date: s.date,
+      effectiveVolumeMl: s.effectiveVolumeMl,
+      goalMl: s.goalMl,
+    })),
+    profile.streakFreezes
+  );
+
   await persistWidgetSnapshot(
-    buildWidgetSnapshot({ now, profile, pacing: nextPacing, nextReminder: nextPlan })
+    buildWidgetSnapshot({
+      now,
+      profile,
+      pacing: nextPacing,
+      nextReminder: nextPlan,
+      streakDays: streak.currentStreak,
+    })
   );
 
   await scheduleExactPacingReminder({ plan: nextPlan, profile, pacing: nextPacing });
@@ -290,6 +324,36 @@ export function registerBackgroundNotificationHandler(): void {
     notifee.onBackgroundEvent(handleBackgroundEvent);
   } catch {
     handlerRegistered = false;
+  }
+}
+
+export function registerForegroundNotificationHandler(
+  onDeepLink: (url: string) => void
+): () => void {
+  try {
+    return notifee.onForegroundEvent((event: Event) => {
+      if (event.type === EventType.PRESS) {
+        const deepLink = event.detail.notification?.data?.deepLink;
+        if (typeof deepLink === 'string' && deepLink.length > 0) {
+          onDeepLink(deepLink);
+        }
+      }
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export async function consumeInitialNotificationDeepLink(): Promise<string | null> {
+  try {
+    const initial = await notifee.getInitialNotification();
+    const deepLink = initial?.notification?.data?.deepLink;
+    if (typeof deepLink === 'string' && deepLink.length > 0) {
+      return deepLink;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 

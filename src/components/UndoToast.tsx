@@ -9,12 +9,14 @@ export function UndoToast({
   toast,
   onUndo,
   onDismiss,
+  bottomOffset = 14,
 }: {
   toast: UndoToastState | null;
   onUndo: () => void;
   onDismiss: () => void;
+  bottomOffset?: number;
 }) {
-  const { colors, isDark } = useHydraTheme();
+  const { isDark } = useHydraTheme();
   const [progress, setProgress] = useState(1);
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function UndoToast({
         position: 'absolute',
         left: 16,
         right: 16,
-        bottom: 14,
+        bottom: bottomOffset,
         zIndex: 50,
       }}
     >

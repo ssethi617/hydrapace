@@ -3,11 +3,11 @@ import type { ExpoConfig } from 'expo/config';
 const config: ExpoConfig = {
   name: 'HydraPace',
   slug: 'hydrapace',
-  version: '1.0.1',
+  version: '2.0.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'hydrapace',
-  userInterfaceStyle: 'automatic',
+  userInterfaceStyle: 'dark',
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'com.hydrapace.app',
@@ -15,7 +15,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'com.hydrapace.app',
-    versionCode: 2,
+    versionCode: 3,
     adaptiveIcon: {
       backgroundColor: '#0284C7',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -34,9 +34,25 @@ const config: ExpoConfig = {
     'expo-sqlite',
     'react-native-health-connect',
     [
+      'expo-audio',
+      {
+        microphonePermission: false,
+        recordAudioAndroid: false,
+        enableBackgroundPlayback: false,
+        enableBackgroundRecording: false,
+      },
+    ],
+    [
+      'expo-sensors',
+      {
+        motionPermission:
+          'HydraPace uses device motion so water and bioluminescent fish respond gently when you tilt your phone.',
+      },
+    ],
+    [
       'expo-splash-screen',
       {
-        backgroundColor: '#0284C7',
+        backgroundColor: '#030914',
         image: './assets/images/splash-icon.png',
         imageWidth: 96,
       },

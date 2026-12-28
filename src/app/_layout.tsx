@@ -6,16 +6,22 @@ import {
   PlusJakartaSans_800ExtraBold,
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import * as Linking from 'expo-linking';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppShell } from '@/components';
-import { registerBackgroundNotificationHandler } from '@/native';
+import { parseHydraDeepLink } from '@/domain';
+import {
+  consumeInitialNotificationDeepLink,
+  registerBackgroundNotificationHandler,
+  registerForegroundNotificationHandler,
+} from '@/native';
 import { useHydraStore } from '@/store/useHydraStore';
 import { FONT_FAMILY, HydraThemeProvider, useHydraTheme } from '@/theme';
 
@@ -29,21 +35,72 @@ try {
 function NavigationGate() {
   const router = useRouter();
   const segments = useSegments();
+  const linkingUrl = Linking.useLinkingURL();
   const { colors, isDark } = useHydraTheme();
   const initialized = useHydraStore((s) => s.initialized);
   const bootstrapError = useHydraStore((s) => s.bootstrapError);
   const bootstrap = useHydraStore((s) => s.bootstrap);
+  const queueDeepLinkPour = useHydraStore((s) => s.queueDeepLinkPour);
+  const syncExternalWidgetLogs = useHydraStore((s) => s.syncExternalWidgetLogs);
   const onboardingCompleted = useHydraStore((s) => s.profile.onboardingCompleted);
+
+  const segmentList: readonly string[] = segments;
 
   useEffect(() => {
     if (!initialized) return;
-    const inOnboarding = segments[0] === 'onboarding';
+    const inOnboarding = segmentList[0] === 'onboarding';
+    const inLogRoute = segmentList[0] === 'log';
+    if (inLogRoute) return;
     if (!onboardingCompleted && !inOnboarding) {
       router.replace('/onboarding');
     } else if (onboardingCompleted && inOnboarding) {
       router.replace('/(tabs)');
     }
-  }, [initialized, onboardingCompleted, router, segments]);
+  }, [initialized, onboardingCompleted, router, segmentList]);
+
+  useEffect(() => {
+    if (!linkingUrl) return;
+    const action = parseHydraDeepLink(linkingUrl);
+    if (action) {
+      queueDeepLinkPour(action, linkingUrl);
+      if (initialized && onboardingCompleted) {
+        router.replace('/(tabs)');
+      }
+    }
+  }, [initialized, linkingUrl, onboardingCompleted, queueDeepLinkPour, router]);
+
+  useEffect(() => {
+    const unsubscribe = registerForegroundNotificationHandler((url) => {
+      const action = parseHydraDeepLink(url);
+      if (action) {
+        queueDeepLinkPour(action, url);
+        router.replace('/(tabs)');
+      }
+    });
+
+    consumeInitialNotificationDeepLink()
+      .then((url) => {
+        if (!url) return;
+        const action = parseHydraDeepLink(url);
+        if (action) {
+          queueDeepLinkPour(action, url);
+        }
+      })
+      .catch(() => {});
+
+    return unsubscribe;
+  }, [queueDeepLinkPour, router]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncExternalWidgetLogs().catch(() => {});
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [syncExternalWidgetLogs]);
 
   if (!initialized && bootstrapError) {
     return (
@@ -104,25 +161,29 @@ function NavigationGate() {
       <View
         style={{
           flex: 1,
-          backgroundColor: colors.canvas,
+          backgroundColor: colors.aquariumSkyTop,
           alignItems: 'center',
           justifyContent: 'center',
           gap: 12,
         }}
       >
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 14, color: colors.inkSecondary }}>
-          Preparing your hydration rhythm...
+        <ActivityIndicator size="large" color={colors.aquariumGlow} />
+        <Text style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 14, color: '#CFFAFE' }}>
+          Preparing your living aquarium...
         </Text>
       </View>
     );
   }
 
+  const inAquariumScreen =
+    segmentList[0] === 'onboarding' || (segmentList[0] === '(tabs)' && !segmentList[1]);
+
   return (
     <>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <StatusBar style={isDark || inAquariumScreen ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
         <Stack.Screen name="onboarding" />
+        <Stack.Screen name="log" />
         <Stack.Screen name="(tabs)" />
       </Stack>
     </>

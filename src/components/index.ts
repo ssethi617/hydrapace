@@ -10,3 +10,6 @@ export * from './EveningCheckinCard';
 export * from './HydrationBarChart';
 export * from './WidgetPreviewCard';
 export * from './AndroidBatteryCard';
+export * from './GraphicalTimelineTracker';
+export * from './aquarium';
+export * from './onboarding';

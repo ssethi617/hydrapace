@@ -6,3 +6,7 @@ export * from './pacing';
 export * from './backoff';
 export * from './sync';
 export * from './insights';
+export * from './aquarium';
+export * from './timeline';
+export * from './notificationsCopy';
+export * from './deeplink';

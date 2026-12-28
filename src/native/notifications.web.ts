@@ -1,4 +1,4 @@
-import { formatVolumeCompact } from '@/domain';
+import { buildAquariumNotificationCopy, formatVolumeCompact } from '@/domain';
 import type {
   AndroidAlarmDiagnostics,
   NotificationPermissionResult,
@@ -25,13 +25,20 @@ export async function scheduleExactPacingReminder(
     return null;
   }
   const primaryLabel = formatVolumeCompact(profile.primaryContainerMl, profile.unit);
-  const windowLabel = plan.targetWindow
-    ? plan.targetWindow.charAt(0).toUpperCase() + plan.targetWindow.slice(1)
-    : 'Daily';
+  const targetWin = plan.targetWindow
+    ? pacing.windows.find((w) => w.name === plan.targetWindow)
+    : undefined;
+  const { title, body } = buildAquariumNotificationCopy({
+    window: plan.targetWindow,
+    primaryContainerMl: profile.primaryContainerMl,
+    remainingWindowMl: targetWin ? targetWin.deficitMl : pacing.remainingGoalMl,
+    unit: profile.unit,
+    cutoffTime: pacing.cutoffTime,
+  });
   lastScheduled = {
     scheduledAt: plan.scheduledAt,
-    title: `${windowLabel} pace check-in`,
-    body: `${formatVolumeCompact(pacing.remainingGoalMl, profile.unit)} remaining before ${pacing.cutoffTime} cutoff.`,
+    title,
+    body,
     primaryActionLabel: `+ ${primaryLabel}`,
     reason: plan.reason,
   };
@@ -44,6 +51,14 @@ export function getLastScheduledReminder(): ScheduledReminderSummary | null {
 
 export function registerBackgroundNotificationHandler(): void {
   // Web preview uses interactive notification controls in Settings instead of headless OS events.
+}
+
+export function registerForegroundNotificationHandler(_onDeepLink: (url: string) => void): () => void {
+  return () => {};
+}
+
+export async function consumeInitialNotificationDeepLink(): Promise<string | null> {
+  return null;
 }
 
 export async function checkAndroidAlarmDiagnostics(): Promise<AndroidAlarmDiagnostics> {

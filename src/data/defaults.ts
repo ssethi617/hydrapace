@@ -12,7 +12,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   streakFreezes: 1,
   isPro: false,
   onboardingCompleted: false,
-  themeMode: 'system',
+  themeMode: 'dark',
 };
 
 export function createDefaultPresets(primaryVolumeMl = 750): ContainerPreset[] {

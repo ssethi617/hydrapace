@@ -23,6 +23,18 @@ export interface HydraColors {
   orbWaveFrontEnd: string;
   orbWaveBack: string;
   shadowColor: string;
+  aquariumSkyTop: string;
+  aquariumSkyBottom: string;
+  aquariumWaterTop: string;
+  aquariumWaterMid: string;
+  aquariumWaterDeep: string;
+  aquariumCrest: string;
+  aquariumGlow: string;
+  aquariumSleepTop: string;
+  aquariumSleepDeep: string;
+  glassSurface: string;
+  glassBorder: string;
+  glassTextMuted: string;
 }
 
 export const LIGHT_COLORS: HydraColors = {
@@ -50,33 +62,57 @@ export const LIGHT_COLORS: HydraColors = {
   orbWaveFrontEnd: '#0284C7',
   orbWaveBack: '#7DD3FC',
   shadowColor: '#0C1E2E',
+  aquariumSkyTop: '#030914',
+  aquariumSkyBottom: '#07172B',
+  aquariumWaterTop: '#0891B2',
+  aquariumWaterMid: '#0B4F6C',
+  aquariumWaterDeep: '#041C32',
+  aquariumCrest: '#67E8F9',
+  aquariumGlow: '#22D3EE',
+  aquariumSleepTop: '#050C1F',
+  aquariumSleepDeep: '#020612',
+  glassSurface: 'rgba(6, 20, 36, 0.56)',
+  glassBorder: 'rgba(103, 232, 249, 0.24)',
+  glassTextMuted: 'rgba(207, 250, 254, 0.72)',
 };
 
 export const DARK_COLORS: HydraColors = {
-  canvas: '#08131D',
-  canvasOuter: '#040A10',
-  surface: '#0F1F2E',
-  surfaceMuted: '#162A3C',
-  border: '#1F364B',
+  canvas: '#06111D',
+  canvasOuter: '#02060D',
+  surface: '#0C1C2E',
+  surfaceMuted: '#13283F',
+  border: '#1C3954',
   ink: '#EFF6FC',
   inkSecondary: '#9BB4C9',
   inkTertiary: '#6B87A0',
-  primary: '#38BDF8',
-  primaryPressed: '#0EA5E9',
-  primarySoft: '#0C334D',
-  primaryContrast: '#061522',
+  primary: '#22D3EE',
+  primaryPressed: '#06B6D4',
+  primarySoft: '#0B3345',
+  primaryContrast: '#03131E',
   accentTeal: '#2DD4BF',
-  accentTealSoft: '#113836',
+  accentTealSoft: '#0E3738',
   warning: '#FBBF24',
   warningSoft: '#3A2A0A',
   danger: '#F87171',
   dangerSoft: '#3B151A',
   orbGlassTop: '#112536',
   orbGlassBottom: '#0A1825',
-  orbWaveFrontStart: '#38BDF8',
+  orbWaveFrontStart: '#22D3EE',
   orbWaveFrontEnd: '#0284C7',
   orbWaveBack: '#0D9488',
   shadowColor: '#000000',
+  aquariumSkyTop: '#030914',
+  aquariumSkyBottom: '#07172B',
+  aquariumWaterTop: '#0891B2',
+  aquariumWaterMid: '#0B4F6C',
+  aquariumWaterDeep: '#041C32',
+  aquariumCrest: '#67E8F9',
+  aquariumGlow: '#22D3EE',
+  aquariumSleepTop: '#050C1F',
+  aquariumSleepDeep: '#020612',
+  glassSurface: 'rgba(6, 20, 36, 0.56)',
+  glassBorder: 'rgba(103, 232, 249, 0.24)',
+  glassTextMuted: 'rgba(207, 250, 254, 0.72)',
 };
 
 export const FONT_FAMILY = {

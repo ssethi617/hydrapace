@@ -173,7 +173,7 @@ src/
 - NO user authentication, login screens, OAuth, or cloud sync backends.
 - NO ads, ad SDKs, third-party tracking/analytics SDKs, or interstitial paywalls blocking core logging, custom containers, or beverage multipliers.
 - NO standalone watchOS or Wear OS apps (rely on mirrored interactive notifications).
-- NO social feeds, leaderboards, virtual pets, collectible characters, or AI camera/meal scanning.
+- NO social feeds, leaderboards, punishing/dying virtual pets, or AI camera/meal scanning. *(v2.0's zero-guilt Bioluminescent Aquarium visitors never die or punish — they simply swim into deeper, dimmer shadows on a broken streak and brighten immediately on the next log.)*
 - NO rigid interval-only timers that fire past `cutoffTime`.
 
 ### 6.2 Technical & Architectural Anti-Patterns (Do NOT Write)

@@ -87,7 +87,7 @@ export default function HistoryScreen() {
         contentContainerStyle={{
           paddingHorizontal: 18,
           paddingTop: 10,
-          paddingBottom: 32,
+          paddingBottom: 112,
           gap: 15,
         }}
       >

@@ -65,4 +65,11 @@ Calm, precision hydration instrumentation inspired by architectural mineral glas
 - **Spacing:** `4px` base grid; screen horizontal padding `20px`; card internal padding `16–20px`; section gap `16px`.
 - **Max Nesting:** Keep card surface nesting `<= 2` levels.
 - **Touch Targets:** Minimum `44×44` pt on every interactive button, row action, and chip.
-- **Motion:** Spring press feedback (`scale: 0.97`), smooth animated wave phase & fill transitions, subtle 5-second floating Undo toast countdown bar.
+- **Motion:** Spring press feedback (`scale: 0.97`), UI-thread Reanimated 4 worklet animations for waves, fish, ripples, and beverage VFX, plus subtle 5-second floating Undo toast countdown bar.
+
+## 6. v2.0 Signature Experience: Full-Screen Bioluminescent Aquarium
+- **Edge-to-Edge Vessel (Today):** Top 35% deep midnight space (`#030914 → #07172B`) hosting header, wave ambient sound toggle, luminous white hero percentage (`58px`, `800`, tabular numerals), volume ratio, and glassmorphic streak capsule. Bottom 65% luminous translucent cyan/turquoise/azure water (`#0891B2 → #0B4F6C → #041C32`) with undulating `#67E8F9` wave crests, caustics, light shafts, floating micro-particles, and animated bioluminescent creatures.
+- **Aquarium Tokens:** `aquariumSkyTop` `#030914`, `aquariumSkyBottom` `#07172B`, `aquariumWaterTop` `#0891B2`, `aquariumWaterMid` `#0B4F6C`, `aquariumWaterDeep` `#041C32`, `aquariumCrest` `#67E8F9`, `aquariumGlow` `#22D3EE`, `aquariumSleepTop` `#050C1F`, `aquariumSleepDeep` `#020612`, `glassSurface` `rgba(6,20,36,0.56)`, `glassBorder` `rgba(103,232,249,0.24)`.
+- **Zero-Guilt Species Progression:** Base (`1× Cyan-Gold Koi`, `2× Neon Tetras`), Day 3 (`+2 Neon Tetras`), Day 7 (`+1 Glass Catfish`), Day 14 (`+1 Moon Jellyfish`), Day 30 (`+1 Golden Koi`). Broken streaks dim luminance & depth without dying; bedtime cutoff shifts smoothly into calm midnight sleep mode.
+- **Frosted Floating Overlays:** Primary glassmorphic `+ 750 ml · Hold to Pour` pill, horizontal `GraphicalTimelineTracker` (color-coded, volume-scaled drink droplets across `wakeTime → cutoffTime`), and minimal frosted floating tab bar (`#22D3EE` active cyan accent).
+

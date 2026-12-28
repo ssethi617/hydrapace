@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle outer bioluminescent tail fin -->
+    <path
+        android:fillColor="#9967E8F9"
+        android:pathData="M3.5,8.2L7.8,12L3.5,15.8C2.9,14.6 2.9,9.4 3.5,8.2Z" />
+    <!-- Dorsal and ventral fins -->
+    <path
+        android:fillColor="#AA67E8F9"
+        android:pathData="M11.2,7.2C12.8,5.5 15.1,5.6 16.4,7.3L12.6,8.1Z" />
+    <path
+        android:fillColor="#8867E8F9"
+        android:pathData="M11.6,16.5C13.0,18.0 14.9,17.9 15.9,16.4L12.8,15.9Z" />
+    <!-- Glowing fish body -->
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M7.2,12C8.9,8.4 13.0,6.9 16.9,7.9C19.0,8.5 20.6,10.0 21.5,12C20.6,14.0 19.0,15.5 16.9,16.1C13.0,17.1 8.9,15.6 7.2,12Z" />
+    <!-- Luminous dorsal highlight -->
+    <path
+        android:fillColor="#80E0F2FE"
+        android:pathData="M9.6,10.6C11.4,8.9 14.6,8.3 17.5,9.3C15.5,9.8 12.6,10.0 9.6,10.6Z" />
+    <!-- Gold koi accent stripe -->
+    <path
+        android:fillColor="#FDE047"
+        android:pathData="M12.4,9.8C13.5,9.6 14.6,10.4 14.4,11.6C14.2,12.5 13.1,12.8 12.4,12.1C11.8,11.5 11.7,10.0 12.4,9.8Z" />
+    <!-- Eye -->
+    <path
+        android:fillColor="#030914"
+        android:pathData="M18.3,10.7A0.95,0.95 0 1,1 18.29,10.7Z" />
+</vector>

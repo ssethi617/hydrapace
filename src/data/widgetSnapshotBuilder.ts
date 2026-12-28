@@ -1,5 +1,6 @@
 import {
   formatIsoClockTime,
+  resolveFishTier,
   type NextReminderPlan,
   type PacingEvaluation,
   type UserProfile,
@@ -14,11 +15,13 @@ export function buildWidgetSnapshot(params: {
   profile: UserProfile;
   pacing: PacingEvaluation;
   nextReminder: NextReminderPlan;
+  streakDays?: number;
 }): WidgetSnapshot {
-  const { now, profile, pacing, nextReminder } = params;
+  const { now, profile, pacing, nextReminder, streakDays = 0 } = params;
   const activeWindow = pacing.activeWindow
     ? pacing.windows.find((w) => w.name === pacing.activeWindow)
     : undefined;
+  const safeStreak = Math.max(0, Math.floor(streakDays));
 
   return {
     updatedAt: now.toISOString(),
@@ -32,5 +35,8 @@ export function buildWidgetSnapshot(params: {
     nextReminderTime: nextReminder.scheduledAt ? formatIsoClockTime(nextReminder.scheduledAt) : null,
     cutoffTime: pacing.cutoffTime,
     paceState: pacing.paceState,
+    streakDays: safeStreak,
+    isSleepMode: pacing.phase === 'cutoff' || pacing.phase === 'sleep',
+    fishTier: resolveFishTier(safeStreak),
   };
 }

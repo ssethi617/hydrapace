@@ -3,19 +3,19 @@
 @SPEC.md
 
 ## Project Identity & Architecture
-- **Product:** HydraPace (MVP v1.0) — local-first, offline-first hydration pacing app for iOS, Android, and Web preview.
+- **Product:** HydraPace (v2.0) — local-first, offline-first Bioluminescent Aquarium hydration pacing app for iOS, Android, and Web preview.
 - **Stack:** React Native + Expo SDK 58 (Continuous Native Generation / Prebuild) + Expo Router (`src/app/`) + TypeScript (`strict: true`, `noUncheckedIndexedAccess: true`).
 - **Storage & State:** Local SQLite (`expo-sqlite` + Drizzle ORM in `src/data/`, with `localStorage` `.web.ts` adapter for Web preview) and Zustand (`src/store/`) as a thin reactive bridge.
-- **Styling:** Typed Mineral Daylight (Light) and Midnight Reef (Dark) theme tokens (`src/theme/`) with `StyleSheet`, `react-native-svg`, and `lucide-react-native`. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and `.agents/rules/ui-design-system.md`.
-- **Native Capabilities:** `@notifee/react-native` (exact alarms & background action handlers), `react-native-health`, `react-native-health-connect` v5.2, `react-native-purchases`, and Expo Config Plugin (`src/plugins/withHydraPaceNative.ts`).
+- **Styling & Motion:** Typed Midnight Reef / Bioluminescent Aquarium & Mineral Daylight theme tokens (`src/theme/`) with `StyleSheet`, `react-native-reanimated` 4.7.1, `react-native-svg`, `expo-blur`, `expo-linear-gradient`, and `lucide-react-native`. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and `.agents/rules/ui-design-system.md`.
+- **Native Capabilities:** `expo-audio`, `expo-sensors`, `@notifee/react-native` (exact alarms & background action handlers), `react-native-health`, `react-native-health-connect` v5.2, `react-native-purchases`, and Expo Config Plugin (`src/plugins/withHydraPaceNative.ts` injecting Android Jetpack Glance + iOS WidgetKit).
 
 ## Hard Invariants (Never Violate)
-1. **Strict Domain Isolation:** All business logic (pacing windows, bedtime cutoff, beverage multipliers, dynamic goal math, adaptive backoff, streak freezes, Health Sync deduplication, insights) MUST live in pure TypeScript modules under `src/domain/` with ZERO imports from `react`, `react-native`, `expo*`, `drizzle-orm`, `@notifee/*`, or network APIs.
+1. **Strict Domain Isolation:** All business logic (pacing windows, bedtime cutoff, beverage multipliers, dynamic goal math, adaptive backoff, streak freezes, Health Sync deduplication, insights, aquarium state/unlocks/physics, timeline layout, notification copy, deep-link parsing) MUST live in pure TypeScript modules under `src/domain/` with ZERO imports from `react`, `react-native`, `expo*`, `drizzle-orm`, `@notifee/*`, or network APIs.
 2. **100% Domain Test Coverage:** `src/domain/**/*.ts` MUST maintain 100% statements, branches, functions, and lines coverage in Jest.
 3. **Zero Raw SQL & Zero Unsafe Types:** Use Drizzle ORM query builders exclusively in `src/data/`. Never use `any`, `@ts-ignore`, `@ts-expect-error`, or unvalidated external API payloads.
 4. **No Polling Timers for Reminders:** Never use `setInterval` or `BackgroundFetch` for reminder delivery. Use Notifee exact timestamp triggers (`SCHEDULE_EXACT_ALARM` + `RECEIVE_BOOT_COMPLETED`) and never schedule past `cutoffTime`.
-5. **Product Negative Constraints:** NEVER add ads, ad SDKs, tracking/analytics SDKs, auth/login screens, cloud sync backends, standalone watchOS/Wear OS targets, social feeds, virtual pets, or AI camera/meal scanning.
-6. **CNG Only:** Never hand-edit `ios/` or `android/` folders. Put all native permissions, entitlements, App Groups, Live Activity flags, and boot receivers in `src/plugins/withHydraPaceNative.ts` and `app.config.ts`.
+5. **Product Negative Constraints:** NEVER add ads, ad SDKs, tracking/analytics SDKs, auth/login screens, cloud sync backends, standalone watchOS/Wear OS targets, social feeds, punishing/dying virtual pets, or AI camera/meal scanning.
+6. **CNG Only:** Never hand-edit `ios/` or `android/` folders. Put all native permissions, entitlements, App Groups, Live Activity flags, widgets, and boot receivers in `src/plugins/withHydraPaceNative.ts` and `app.config.ts`.
 7. **Always-On Verification Gate:** After every code change, run `npx tsc --noEmit && npm run test:coverage` and resolve every error before reporting completion. Use the `hydrapace-verify` skill for full end-to-end checks.
 
 ## Reference Docs & Skills

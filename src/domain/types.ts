@@ -214,6 +214,134 @@ export interface BeverageMixItem {
   count: number;
 }
 
+export type AquariumSpecies =
+  | 'cyan_gold_koi'
+  | 'neon_tetra'
+  | 'glass_catfish'
+  | 'moon_jellyfish'
+  | 'golden_koi';
+
+export type AquariumFishTier = 'base' | 'tetras' | 'catfish' | 'jellyfish' | 'golden_koi';
+
+export type AquariumLightingMode = 'bioluminescent' | 'shadowed' | 'sleep';
+
+export type BeverageVisualEffect =
+  | 'crystal_cyan'
+  | 'mineral_shimmer'
+  | 'amber_swirl'
+  | 'soft_tint'
+  | 'offset_ripple';
+
+export interface AquariumCreatureSpec {
+  id: string;
+  species: AquariumSpecies;
+  label: string;
+  unlockStreakDay: number;
+  depthBand: readonly [number, number];
+  baseSpeed: number;
+  scale: number;
+}
+
+export interface AquariumNextUnlock {
+  species: AquariumSpecies;
+  label: string;
+  targetStreakDays: number;
+  daysRemaining: number;
+}
+
+export interface AquariumStateInput {
+  consumedEffectiveMl: number;
+  totalGoalMl: number;
+  phase: SchedulePhase;
+  currentStreak: number;
+  hasPriorHistory: boolean;
+}
+
+export interface AquariumState {
+  waterLevelRatio: number;
+  percentComplete: number;
+  swimBounds: {
+    minYRatio: number;
+    maxYRatio: number;
+  };
+  activityEnergy: number;
+  creatures: AquariumCreatureSpec[];
+  fishTier: AquariumFishTier;
+  nextUnlock: AquariumNextUnlock | null;
+  isShadowed: boolean;
+  luminanceScale: number;
+  isSleepMode: boolean;
+  lightingMode: AquariumLightingMode;
+  lightBeamOpacity: number;
+  fishSpeedMultiplier: number;
+  depthBias: number;
+}
+
+export interface TiltSloshInput {
+  tiltDeg: number;
+  angularSpeedDegPerSec: number;
+  nowMs: number;
+  lastSloshAtMs: number;
+}
+
+export interface TiltSloshOutput {
+  tiltDegClamped: number;
+  waterSlopeRad: number;
+  currentDirection: -1 | 0 | 1;
+  shouldTriggerSloshSound: boolean;
+  sloshIntensity: number;
+}
+
+export interface TimelineMilestone {
+  key: PacingWindowName | 'cutoff';
+  label: string;
+  clockLabel: string;
+  minutesOfDay: number;
+  xRatio: number;
+  isCutoff: boolean;
+}
+
+export interface TimelineDropletNode {
+  log: DrinkLog;
+  xRatio: number;
+  yOffsetPx: number;
+  radiusPx: number;
+  colorHex: string;
+  timeLabel: string;
+}
+
+export interface TimelineLayoutInput {
+  profile: Pick<UserProfile, 'wakeTime' | 'bedtime' | 'cutoffMinutesBeforeBed'>;
+  pacing: Pick<PacingEvaluation, 'windows' | 'cutoffMinutes' | 'dayProgressRatio'>;
+  todayLogs: ReadonlyArray<DrinkLog>;
+}
+
+export interface TimelineLayout {
+  milestones: TimelineMilestone[];
+  droplets: TimelineDropletNode[];
+  nowXRatio: number;
+}
+
+export interface NotificationCopyInput {
+  window: PacingWindowName | null;
+  primaryContainerMl: number;
+  remainingWindowMl: number;
+  unit: UnitPreference;
+  cutoffTime: string;
+}
+
+export interface NotificationCopyResult {
+  title: string;
+  body: string;
+}
+
+export interface HydraDeepLinkAction {
+  type: 'log';
+  amountMl: number | null;
+  beverageType: BeverageType;
+  source: LogSource;
+}
+
 export interface WidgetSnapshot {
   updatedAt: string;
   effectiveVolumeMl: number;
@@ -226,4 +354,7 @@ export interface WidgetSnapshot {
   nextReminderTime: string | null;
   cutoffTime: string;
   paceState: PaceState;
+  streakDays: number;
+  isSleepMode: boolean;
+  fishTier: AquariumFishTier;
 }

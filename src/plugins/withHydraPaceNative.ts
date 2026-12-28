@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   withAndroidManifest,
+  withAppBuildGradle,
   withDangerousMod,
   withEntitlementsPlist,
   withGradleProperties,
@@ -19,6 +20,30 @@ export const REQUIRED_ANDROID_PERMISSIONS = [
   'android.permission.health.READ_HYDRATION',
   'android.permission.health.WRITE_HYDRATION',
   'android.permission.health.READ_EXERCISE',
+] as const;
+
+export const ANDROID_WIDGET_RECEIVER_NAME = '.widget.HydraPaceWidgetReceiver';
+export const ANDROID_COMPOSE_PLUGIN_ID = 'org.jetbrains.kotlin.plugin.compose';
+export const ANDROID_COMPOSE_CLASSPATH_ARTIFACT =
+  'org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin';
+export const ANDROID_GLANCE_APPWIDGET_DEP = 'androidx.glance:glance-appwidget:1.1.1';
+export const ANDROID_GLANCE_MATERIAL3_DEP = 'androidx.glance:glance-material3:1.1.1';
+export const ANDROID_WORK_RUNTIME_KTX_DEP = 'androidx.work:work-runtime-ktx:2.8.0';
+export const ANDROID_WIDGET_PACKAGE_IMPORT =
+  'import com.hydrapace.app.widget.HydraPaceWidgetPackage';
+
+const ANDROID_WIDGET_KOTLIN_FILES = [
+  'HydraPaceGlanceWidget.kt',
+  'HydraPaceQuickLogAction.kt',
+  'HydraPaceWidgetReceiver.kt',
+  'HydraPaceWidgetBridgeModule.kt',
+  'HydraPaceWidgetPackage.kt',
+] as const;
+
+const ANDROID_WIDGET_DRAWABLE_FILES = [
+  'widget_bg_aquarium.xml',
+  'ic_hydra_fish.xml',
+  'ic_hydra_moon.xml',
 ] as const;
 
 export function applyIosEntitlements(
@@ -63,9 +88,16 @@ interface ManifestReceiverEntry {
     'android:name': string;
     'android:enabled'?: string;
     'android:exported'?: string;
+    'android:label'?: string;
   };
   'intent-filter'?: Array<{
     action: Array<{ $: { 'android:name': string } }>;
+  }>;
+  'meta-data'?: Array<{
+    $: {
+      'android:name': string;
+      'android:resource': string;
+    };
   }>;
 }
 
@@ -114,6 +146,33 @@ export function applyAndroidManifest(manifest: AndroidManifestObject): AndroidMa
         ],
       });
     }
+
+    const hasWidgetReceiver = receivers.some(
+      (r) => r.$['android:name'] === ANDROID_WIDGET_RECEIVER_NAME
+    );
+    if (!hasWidgetReceiver) {
+      receivers.push({
+        $: {
+          'android:name': ANDROID_WIDGET_RECEIVER_NAME,
+          'android:exported': 'true',
+          'android:label': 'HydraPace',
+        },
+        'intent-filter': [
+          {
+            action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }],
+          },
+        ],
+        'meta-data': [
+          {
+            $: {
+              'android:name': 'android.appwidget.provider',
+              'android:resource': '@xml/hydrapace_widget_info',
+            },
+          },
+        ],
+      });
+    }
+
     mainApp.receiver = receivers;
   }
 
@@ -128,6 +187,7 @@ export const ANDROID_PROGUARD_RULES = `${ANDROID_PROGUARD_MARKER}
 -keep class androidx.work.** { *; }
 -keep class androidx.room.** { *; }
 -keep class * extends androidx.room.RoomDatabase { *; }
+-keep class androidx.glance.** { *; }
 -keep class io.invertase.notifee.** { *; }
 -keep class app.notifee.** { *; }
 -keep class dev.matinzd.healthconnect.** { *; }
@@ -161,6 +221,108 @@ export function applyAndroidGradleProperties<T extends GradlePropertyLike>(
   return next;
 }
 
+const COMPOSE_BUILDSCRIPT_BLOCK = `buildscript {
+    def composeKotlinVersion = project.rootProject.ext.has('kotlinVersion')
+        ? project.rootProject.ext.get('kotlinVersion')
+        : (project.findProperty('android.kotlinVersion') ?: '2.2.0')
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("${ANDROID_COMPOSE_CLASSPATH_ARTIFACT}:\${composeKotlinVersion}")
+    }
+}
+
+`;
+
+export function applyAndroidAppBuildGradle(contents: string): string {
+  let next = contents;
+
+  // 1. Ensure Compose compiler plugin classpath is available (matching Expo SDK 58 / RN 0.88 Kotlin version).
+  if (!next.includes(ANDROID_COMPOSE_CLASSPATH_ARTIFACT)) {
+    next = `${COMPOSE_BUILDSCRIPT_BLOCK}${next}`;
+  }
+
+  // 2. Apply org.jetbrains.kotlin.plugin.compose right after org.jetbrains.kotlin.android.
+  const applyComposeLine = `apply plugin: "${ANDROID_COMPOSE_PLUGIN_ID}"`;
+  const hasApplyComposePlugin =
+    /apply\s+plugin:\s*["']org\.jetbrains\.kotlin\.plugin\.compose["']/.test(next);
+  if (!hasApplyComposePlugin) {
+    const kotlinApplyPattern = /apply plugin:\s*["']org\.jetbrains\.kotlin\.android["']/;
+    if (kotlinApplyPattern.test(next)) {
+      next = next.replace(kotlinApplyPattern, (match) => `${match}\n${applyComposeLine}`);
+    } else if (/^buildscript\s*\{/m.test(next)) {
+      next = next.replace(/(\nbuildscript\s*\{[\s\S]*?\n\}\s*)/, `$1\n${applyComposeLine}\n`);
+    } else {
+      next = `${applyComposeLine}\n${next}`;
+    }
+  }
+
+  // 3. Enable Jetpack Compose inside android { buildFeatures { compose true } }.
+  if (!/buildFeatures\s*\{[\s\S]*?\bcompose\s+true\b/.test(next)) {
+    const existingBuildFeaturesPattern = /(buildFeatures\s*\{)/;
+    if (existingBuildFeaturesPattern.test(next)) {
+      next = next.replace(existingBuildFeaturesPattern, `$1\n        compose true`);
+    } else {
+      const androidBlockPattern = /(^android\s*\{)/m;
+      if (androidBlockPattern.test(next)) {
+        next = next.replace(
+          androidBlockPattern,
+          `$1\n    buildFeatures {\n        compose true\n    }`
+        );
+      }
+    }
+  }
+
+  // 4. Add Jetpack Glance dependencies idempotently inside top-level dependencies { ... }.
+  const glanceLines: string[] = [];
+  if (!next.includes('androidx.glance:glance-appwidget')) {
+    glanceLines.push(`    implementation("${ANDROID_GLANCE_APPWIDGET_DEP}")`);
+  }
+  if (!next.includes('androidx.glance:glance-material3')) {
+    glanceLines.push(`    implementation("${ANDROID_GLANCE_MATERIAL3_DEP}")`);
+  }
+  if (!next.includes('androidx.work:work-runtime-ktx')) {
+    glanceLines.push(`    implementation("${ANDROID_WORK_RUNTIME_KTX_DEP}")`);
+  }
+  if (glanceLines.length > 0) {
+    const appDependenciesPattern = /(^dependencies\s*\{)/m;
+    if (appDependenciesPattern.test(next)) {
+      next = next.replace(appDependenciesPattern, `$1\n${glanceLines.join('\n')}`);
+    } else {
+      next = `${next}\n\ndependencies {\n${glanceLines.join('\n')}\n}\n`;
+    }
+  }
+
+  return next;
+}
+
+export function applyMainApplication(contents: string): string {
+  let next = contents;
+
+  if (!next.includes(ANDROID_WIDGET_PACKAGE_IMPORT)) {
+    const packageLinePattern = /^(package\s+[^\r\n]+\r?\n)/m;
+    if (packageLinePattern.test(next)) {
+      next = next.replace(packageLinePattern, `$1\n${ANDROID_WIDGET_PACKAGE_IMPORT}\n`);
+    } else {
+      next = `${ANDROID_WIDGET_PACKAGE_IMPORT}\n${next}`;
+    }
+  }
+
+  if (!next.includes('HydraPaceWidgetPackage()')) {
+    const packageListApplyPattern = /(PackageList\(this\)\.packages\.apply\s*\{)/;
+    if (packageListApplyPattern.test(next)) {
+      next = next.replace(
+        packageListApplyPattern,
+        `$1\n          add(HydraPaceWidgetPackage())`
+      );
+    }
+  }
+
+  return next;
+}
+
 const withHydraPaceNative: ConfigPlugin = (config) => {
   config = withEntitlementsPlist(config, (mod) => {
     mod.modResults = applyIosEntitlements(
@@ -188,20 +350,34 @@ const withHydraPaceNative: ConfigPlugin = (config) => {
     return mod;
   });
 
+  config = withAppBuildGradle(config, (mod) => {
+    if (mod.modResults.language === 'groovy') {
+      mod.modResults.contents = applyAndroidAppBuildGradle(mod.modResults.contents);
+    }
+    return mod;
+  });
+
   config = withDangerousMod(config, [
     'android',
     (mod) => {
-      const packagePath = path.join(
+      const appMainPath = path.join(
         mod.modRequest.platformProjectRoot,
         'app',
         'src',
-        'main',
-        'java',
-        'com',
-        'hydrapace',
-        'app'
+        'main'
       );
+      const packagePath = path.join(appMainPath, 'java', 'com', 'hydrapace', 'app');
+      const widgetPackagePath = path.join(packagePath, 'widget');
+      const resXmlPath = path.join(appMainPath, 'res', 'xml');
+      const resDrawablePath = path.join(appMainPath, 'res', 'drawable');
+      const templatesAndroidDir = path.resolve(__dirname, 'native-templates', 'android');
+
       fs.mkdirSync(packagePath, { recursive: true });
+      fs.mkdirSync(widgetPackagePath, { recursive: true });
+      fs.mkdirSync(resXmlPath, { recursive: true });
+      fs.mkdirSync(resDrawablePath, { recursive: true });
+
+      // Write boot receiver.
       const receiverFile = path.join(packagePath, 'HydraPaceBootReceiver.kt');
       const receiverSource = `package com.hydrapace.app
 
@@ -218,7 +394,42 @@ class HydraPaceBootReceiver : BroadcastReceiver() {
 `;
       fs.writeFileSync(receiverFile, receiverSource, 'utf8');
 
-      const proguardFile = path.join(mod.modRequest.platformProjectRoot, 'app', 'proguard-rules.pro');
+      // Copy Jetpack Glance widget Kotlin sources.
+      for (const fileName of ANDROID_WIDGET_KOTLIN_FILES) {
+        fs.copyFileSync(
+          path.join(templatesAndroidDir, fileName),
+          path.join(widgetPackagePath, fileName)
+        );
+      }
+
+      // Copy widget provider XML and vector/shape drawables.
+      fs.copyFileSync(
+        path.join(templatesAndroidDir, 'res', 'xml', 'hydrapace_widget_info.xml'),
+        path.join(resXmlPath, 'hydrapace_widget_info.xml')
+      );
+      for (const fileName of ANDROID_WIDGET_DRAWABLE_FILES) {
+        fs.copyFileSync(
+          path.join(templatesAndroidDir, 'res', 'drawable', fileName),
+          path.join(resDrawablePath, fileName)
+        );
+      }
+
+      // Register HydraPaceWidgetPackage in MainApplication.kt.
+      const mainApplicationFile = path.join(packagePath, 'MainApplication.kt');
+      if (fs.existsSync(mainApplicationFile)) {
+        const existingMainApp = fs.readFileSync(mainApplicationFile, 'utf8');
+        const nextMainApp = applyMainApplication(existingMainApp);
+        if (nextMainApp !== existingMainApp) {
+          fs.writeFileSync(mainApplicationFile, nextMainApp, 'utf8');
+        }
+      }
+
+      // Append ProGuard keep rules (and heal missing Glance rule on upgraded projects).
+      const proguardFile = path.join(
+        mod.modRequest.platformProjectRoot,
+        'app',
+        'proguard-rules.pro'
+      );
       const existingProguard = fs.existsSync(proguardFile)
         ? fs.readFileSync(proguardFile, 'utf8')
         : '';
@@ -230,7 +441,15 @@ class HydraPaceBootReceiver : BroadcastReceiver() {
           `${existingProguard}${prefix}\n${ANDROID_PROGUARD_RULES}`,
           'utf8'
         );
+      } else if (!existingProguard.includes('androidx.glance.**')) {
+        const prefix = existingProguard.endsWith('\n') ? '' : '\n';
+        fs.writeFileSync(
+          proguardFile,
+          `${existingProguard}${prefix}-keep class androidx.glance.** { *; }\n`,
+          'utf8'
+        );
       }
+
       return mod;
     },
   ]);
