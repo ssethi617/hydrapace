@@ -120,6 +120,47 @@ export function applyAndroidManifest(manifest: AndroidManifestObject): AndroidMa
   return manifest;
 }
 
+export const ANDROID_PROGUARD_MARKER = '# HydraPace keep rules';
+
+export const ANDROID_PROGUARD_RULES = `${ANDROID_PROGUARD_MARKER}
+-keep class expo.modules.ExpoModulesPackageList { *; }
+-keep class expo.modules.** { *; }
+-keep class androidx.work.** { *; }
+-keep class androidx.room.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class io.invertase.notifee.** { *; }
+-keep class app.notifee.** { *; }
+-keep class dev.matinzd.healthconnect.** { *; }
+-keep class com.hydrapace.app.** { *; }
+`;
+
+interface GradlePropertyLike {
+  type: string;
+  key?: string;
+  value?: string;
+}
+
+export function applyAndroidGradleProperties<T extends GradlePropertyLike>(
+  properties: ReadonlyArray<T>
+): T[] {
+  const next = properties.map((item) => ({ ...item }));
+  const requiredProps: Array<{ key: string; value: string }> = [
+    { key: 'android.minSdkVersion', value: '26' },
+    { key: 'android.enableMinifyInReleaseBuilds', value: 'false' },
+  ];
+
+  for (const { key, value } of requiredProps) {
+    const existing = next.find((item) => item.type === 'property' && item.key === key);
+    if (existing) {
+      existing.value = value;
+    } else {
+      next.push({ type: 'property', key, value } as T);
+    }
+  }
+
+  return next;
+}
+
 const withHydraPaceNative: ConfigPlugin = (config) => {
   config = withEntitlementsPlist(config, (mod) => {
     mod.modResults = applyIosEntitlements(
@@ -143,18 +184,7 @@ const withHydraPaceNative: ConfigPlugin = (config) => {
   });
 
   config = withGradleProperties(config, (mod) => {
-    const existing = mod.modResults.find(
-      (item) => item.type === 'property' && item.key === 'android.minSdkVersion'
-    );
-    if (existing && existing.type === 'property') {
-      existing.value = '26';
-    } else {
-      mod.modResults.push({
-        type: 'property',
-        key: 'android.minSdkVersion',
-        value: '26',
-      });
-    }
+    mod.modResults = applyAndroidGradleProperties(mod.modResults);
     return mod;
   });
 
@@ -187,6 +217,20 @@ class HydraPaceBootReceiver : BroadcastReceiver() {
 }
 `;
       fs.writeFileSync(receiverFile, receiverSource, 'utf8');
+
+      const proguardFile = path.join(mod.modRequest.platformProjectRoot, 'app', 'proguard-rules.pro');
+      const existingProguard = fs.existsSync(proguardFile)
+        ? fs.readFileSync(proguardFile, 'utf8')
+        : '';
+      if (!existingProguard.includes(ANDROID_PROGUARD_MARKER)) {
+        const prefix =
+          existingProguard.length === 0 || existingProguard.endsWith('\n') ? '' : '\n';
+        fs.writeFileSync(
+          proguardFile,
+          `${existingProguard}${prefix}\n${ANDROID_PROGUARD_RULES}`,
+          'utf8'
+        );
+      }
       return mod;
     },
   ]);

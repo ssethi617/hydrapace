@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { ArrowLeft, ArrowRight, Bell, Check, Droplets, HeartPulse, Moon } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AndroidBatteryCard } from '@/components';
 import {
@@ -31,6 +31,7 @@ const BED_OPTIONS = ['21:30', '22:00', '22:30', '23:00', '23:30', '00:00'] as co
 
 export default function OnboardingScreen() {
   const { colors } = useHydraTheme();
+  const insets = useSafeAreaInsets();
   const completeOnboarding = useHydraStore((s) => s.completeOnboarding);
   const requestPermissions = useHydraStore((s) => s.requestOnboardingPermissions);
   const alarmDiagnostics = useHydraStore((s) => s.alarmDiagnostics);
@@ -71,8 +72,15 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <View style={{ flex: 1, paddingHorizontal: 22, paddingTop: 14, paddingBottom: 20 }}>
+    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <View
+        style={{
+          flex: 1,
+          paddingHorizontal: 22,
+          paddingTop: 14,
+          paddingBottom: Math.max(20, insets.bottom + 12),
+        }}
+      >
         {/* Header & 4-step progress dots */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

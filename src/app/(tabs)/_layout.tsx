@@ -1,10 +1,13 @@
 import { Tabs } from 'expo-router';
 import { BarChart3, Droplets, SlidersHorizontal } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FONT_FAMILY, useHydraTheme } from '@/theme';
 
 export default function TabsLayout() {
   const { colors } = useHydraTheme();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(12, insets.bottom);
 
   return (
     <Tabs
@@ -16,8 +19,8 @@ export default function TabsLayout() {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 72,
-          paddingBottom: 12,
+          height: 60 + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: 8,
         },
         tabBarLabelStyle: {

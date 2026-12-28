@@ -3,12 +3,12 @@
 
   <h1>HydraPace</h1>
   <p><strong>Local-first, offline-first smart hydration pacing for iOS, Android &amp; Web.</strong></p>
-  <p>Built with Expo SDK 58, React Native, TypeScript (strict), Drizzle SQLite, NativeWind, Notifee exact alarms, and two-way HealthKit / Health Connect sync.</p>
+  <p>Built with Expo SDK 58, React Native, TypeScript (strict), Drizzle SQLite, Coastal Glass theme tokens, Notifee exact alarms, and two-way HealthKit / Health Connect sync.</p>
 
   <p>
-    <a href="https://github.com/ssethi617/hydrapace/raw/apk-release/HydraPace-v1.0.0.apk"><strong>Download Android APK (v1.0.0 · 61.0 MB)</strong></a>
+    <a href="https://github.com/ssethi617/hydrapace/raw/apk-release/HydraPace-v1.0.1.apk"><strong>Download Android APK (v1.0.1 · 75.1 MB)</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/ssethi617/hydrapace/releases/tag/v1.0.0">Release Notes</a>
+    <a href="https://github.com/ssethi617/hydrapace/releases/tag/v1.0.1">Release Notes</a>
     &nbsp;·&nbsp;
     <a href="./SPEC.md">Product &amp; Technical Spec</a>
     &nbsp;·&nbsp;
@@ -18,21 +18,29 @@
 
 ---
 
-## Direct Android Download (v1.0.0)
+## Direct Android Download (v1.0.1)
 
 | Field | Value |
 | :--- | :--- |
-| **Release** | [`v1.0.0`](https://github.com/ssethi617/hydrapace/releases/tag/v1.0.0) |
-| **APK Asset** | [`HydraPace-v1.0.0.apk`](https://github.com/ssethi617/hydrapace/raw/apk-release/HydraPace-v1.0.0.apk) (`63,955,934` bytes / 61.0 MB) |
-| **Package ID** | `com.hydrapace.app` (`versionCode 1`, `versionName 1.0.0`) |
+| **Release** | [`v1.0.1`](https://github.com/ssethi617/hydrapace/releases/tag/v1.0.1) |
+| **APK Asset** | [`HydraPace-v1.0.1.apk`](https://github.com/ssethi617/hydrapace/raw/apk-release/HydraPace-v1.0.1.apk) (`78,736,786` bytes / 75.1 MB) |
+| **Package ID** | `com.hydrapace.app` (`versionCode 2`, `versionName 1.0.1`) |
 | **Android Support** | Android 8.0+ (`minSdkVersion 26`) · `targetSdkVersion 36` · `compileSdkVersion 37` |
-| **Architectures** | `arm64-v8a`, `armeabi-v7a` (embedded Hermes JS bundle, no dev server needed) |
-| **Signature** | APK Signature Scheme v2 verified (`apksigner verify --verbose`, signed with Android debug keystore for sideloading) |
-| **SHA-256** | `bbc719ac591c80ad750395d1f047f42672a7bfe300687c2cd4bfd24420a0bbe5` |
+| **Architectures** | `arm64-v8a`, `armeabi-v7a` (embedded Hermes JS bundle, R8 release minification disabled for runtime reliability, no dev server needed) |
+| **Signature** | APK Signature Scheme v2 verified (`apksigner verify --verbose`, `zipalign -c -P 16 4` 16 KB page-aligned, signed with Android debug keystore for sideloading) |
+| **SHA-256** | `44dccc6f0ab02c026a9dffb7571f5557f01502cc5edb8d417f5ba75233fce052` |
 
 > **Hosting note:** The APK binary is stored on the dedicated orphan [`apk-release`](https://github.com/ssethi617/hydrapace/tree/apk-release) branch (alongside `SHA256SUMS.txt`) so `main` stays lightweight for cloning and development.
 >
-> **Sideloading on Android:** Download the APK directly onto your phone, tap it, enable **Install unknown apps** when prompted, and complete the 4-step setup to grant exact alarms, battery optimization exemption, and Health Connect permissions.
+> **Sideloading on Android:** Download the APK directly onto your phone, tap it, enable **Install unknown apps** when prompted, and complete the 4-step setup to grant exact alarms, battery optimization exemption, and Health Connect permissions. (`v1.0.1` uses `versionCode 2`, so it installs directly over `v1.0.0`, though uninstalling `v1.0.0` first is also fine.)
+
+### v1.0.1 Release Notes (Android Launch Fix & Emulator Verified)
+
+- **Fixed v1.0.0 Android launch crash (R8):** Reproduced on Android 12 (`API 31`) where `androidx.startup.InitializationProvider` failed to instantiate `androidx.work.impl.WorkDatabase_Impl` (and R8 also risked stripping `ExpoModulesPackageList`). Updated [`src/plugins/withHydraPaceNative.ts`](./src/plugins/withHydraPaceNative.ts) to set `android.enableMinifyInReleaseBuilds=false` and append idempotent ProGuard keep rules (`expo.modules.**`, `androidx.work.**`, `androidx.room.**`, `RoomDatabase`, Notifee, Health Connect, and `com.hydrapace.app.**`).
+- **Android 14+ exact-alarm fallback & native hardening:** Added `SET_AND_ALLOW_WHILE_IDLE` fallback when exact alarms are not granted, and wrapped Notifee setup, widget snapshot persistence, diagnostics, and entitlement checks in `try/catch` across [`src/native/notifications.ts`](./src/native/notifications.ts) and [`src/store/useHydraStore.ts`](./src/store/useHydraStore.ts).
+- **Hardened startup & recovery UI:** Wrapped root layout in `GestureHandlerRootView`, added a 2.5 s font-load timeout so the splash screen cannot hang, and added a Retry screen when `bootstrapError` is set in [`src/app/_layout.tsx`](./src/app/_layout.tsx).
+- **Native-driver liquid orb & UI polish:** Replaced the 60 fps JS `requestAnimationFrame` + `setState` wave loop in [`src/components/HydrationOrbRing.tsx`](./src/components/HydrationOrbRing.tsx) with a native-driver `Animated.loop` `translateX` animation (eliminating GC thrash and blocked taps), removed the unused NativeWind Babel/Metro pipeline, and applied `useSafeAreaInsets` spacing to the bottom tab bar and onboarding footer.
+- **Emulator-verified end-to-end:** Tested `v1.0.1` on an Android 12 (`API 31`) emulator with zero `FATAL EXCEPTION` or `ReactNativeJS` errors: completed 4-step onboarding, logged `+750 ml` to SQLite, verified History and Settings navigation, performed `pm install -r` in-place upgrade, and verified persistence after force-stop and cold relaunch (verified via view hierarchy dumps and `logcat`).
 
 ---
 
@@ -135,7 +143,7 @@ graph TD
 | Navigation | Expo Router (file-based routes in `src/app/`) |
 | Local Storage | `expo-sqlite` + Drizzle ORM (`drizzle-kit` migrations) + offline `localStorage` `.web.ts` adapter |
 | State | Zustand (thin reactive bridge delegating all math to `src/domain/`) |
-| Styling | NativeWind `v4.2.7` (Tailwind CSS 3) + `react-native-svg` + `lucide-react-native` |
+| Styling | Typed Coastal Glass theme tokens (`StyleSheet`) + `react-native-svg` + `lucide-react-native` |
 | Notifications | `@notifee/react-native` (`SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, headless background events) |
 | Health Sync | `react-native-health` (iOS HealthKit) + `react-native-health-connect` `v5.2` (Android Health Connect) |
 | Weather & Billing | Open-Meteo API (keyless) · RevenueCat (`react-native-purchases`) |
@@ -190,7 +198,7 @@ npm run verify          # Runs both typecheck and test:coverage
 npm run db:generate     # Regenerate Drizzle SQL migrations after schema edits
 ```
 
-Current automated verification status: **9/9 Jest suites passed (27/27 tests)**, **100% statements / branches / functions / lines** on `src/domain/**/*.ts`, real SQLite Drizzle migration tests via `better-sqlite3`, and Expo Config Plugin tests (`withHydraPaceNative.test.ts`).
+Current automated verification status: **9/9 Jest suites passed (29/29 tests)**, **100% statements / branches / functions / lines** on `src/domain/**/*.ts`, real SQLite Drizzle migration tests via `better-sqlite3`, and Expo Config Plugin tests (`withHydraPaceNative.test.ts`).
 
 ### 3. Run the Web Preview
 ```bash
@@ -213,7 +221,7 @@ npx expo run:ios        # Requires macOS / Xcode
 npx eas-cli@latest build --profile development
 ```
 
-> **Continuous Native Generation (CNG):** Do not manually edit generated `android/` or `ios/` folders. All permissions, entitlements (`group.com.hydrapace.app`, HealthKit, Live Activities), `android.minSdkVersion=26`, and `HydraPaceBootReceiver.kt` are injected cleanly by [`src/plugins/withHydraPaceNative.ts`](./src/plugins/withHydraPaceNative.ts).
+> **Continuous Native Generation (CNG):** Do not manually edit generated `android/` or `ios/` folders. All permissions, entitlements (`group.com.hydrapace.app`, HealthKit, Live Activities), `android.minSdkVersion=26`, `android.enableMinifyInReleaseBuilds=false` (R8 disabled for runtime reliability), idempotent ProGuard keep rules, and `HydraPaceBootReceiver.kt` are injected cleanly by [`src/plugins/withHydraPaceNative.ts`](./src/plugins/withHydraPaceNative.ts).
 
 ### 5. Build a Standalone Signed Android Release APK
 ```bash
@@ -221,6 +229,7 @@ npx expo prebuild --platform android --no-install
 cd android
 ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
 ```
+*(R8 release minification is automatically disabled via `android.enableMinifyInReleaseBuilds=false` and ProGuard keep rules are appended during `prebuild` by `src/plugins/withHydraPaceNative.ts` to prevent stripping `WorkDatabase_Impl` and `ExpoModulesPackageList`.)*
 The signed APK is written to:
 ```text
 android/app/build/outputs/apk/release/app-release.apk

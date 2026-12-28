@@ -3,7 +3,7 @@ import type { ExpoConfig } from 'expo/config';
 const config: ExpoConfig = {
   name: 'HydraPace',
   slug: 'hydrapace',
-  version: '1.0.0',
+  version: '1.0.1',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'hydrapace',
@@ -15,6 +15,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'com.hydrapace.app',
+    versionCode: 2,
     adaptiveIcon: {
       backgroundColor: '#0284C7',
       foregroundImage: './assets/images/android-icon-foreground.png',

@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { useColorScheme as useSystemColorScheme } from 'react-native';
-import { useColorScheme as useNativeWindColorScheme } from 'nativewind';
 
 import type { ThemeMode } from '@/domain';
 import { DARK_COLORS, LIGHT_COLORS, type HydraColors } from './tokens';
@@ -27,13 +26,11 @@ export function HydraThemeProvider({
   children: ReactNode;
 }) {
   const systemScheme = useSystemColorScheme();
-  const { setColorScheme } = useNativeWindColorScheme();
 
   const resolved: 'light' | 'dark' =
     themeMode === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : themeMode;
 
   useEffect(() => {
-    setColorScheme(themeMode);
     if (typeof document !== 'undefined') {
       const root = document.documentElement;
       if (resolved === 'dark') {
@@ -44,7 +41,7 @@ export function HydraThemeProvider({
         root.style.backgroundColor = LIGHT_COLORS.canvasOuter;
       }
     }
-  }, [resolved, setColorScheme, themeMode]);
+  }, [resolved]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({

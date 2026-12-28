@@ -61,6 +61,7 @@ export interface UndoToastState {
 
 interface HydraStoreState {
   initialized: boolean;
+  bootstrapError: string | null;
   isBusy: boolean;
   profile: UserProfile;
   presets: ContainerPreset[];
@@ -201,19 +202,29 @@ async function recomputeAndPersistSchedule(params: {
     pacing,
     nextReminder: plan,
   });
-  await persistWidgetSnapshot(widgetSnapshot);
+  try {
+    await persistWidgetSnapshot(widgetSnapshot);
+  } catch {
+    // Non-fatal: widget snapshot sync can retry on next action.
+  }
 
-  const reminderSummary = await scheduleExactPacingReminder({
-    plan,
-    profile: params.profile,
-    pacing,
-  });
+  let reminderSummary: ScheduledReminderSummary | null = null;
+  try {
+    reminderSummary = await scheduleExactPacingReminder({
+      plan,
+      profile: params.profile,
+      pacing,
+    });
+  } catch {
+    // Non-fatal: reminder scheduling must never block app launch or logging.
+  }
 
   return { pacing, plan, reminderSummary, widgetSnapshot, reminderState };
 }
 
 export const useHydraStore = create<HydraStoreState>((set, get) => ({
   initialized: false,
+  bootstrapError: null,
   isBusy: false,
   profile: { ...DEFAULT_USER_PROFILE },
   presets: createDefaultPresets(DEFAULT_USER_PROFILE.primaryContainerMl),
@@ -232,50 +243,67 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
   statusBanner: null,
 
   bootstrap: async () => {
-    const repo = await getHydraRepository();
-    const [profileRaw, presets, logs, checkins, reminderState, diagnostics] = await Promise.all([
-      repo.getProfile(),
-      repo.getPresets(),
-      repo.listDrinkLogs(),
-      repo.listDailyCheckins(),
-      repo.getReminderState(),
-      checkAndroidAlarmDiagnostics(),
-    ]);
-    const isPro = await checkProEntitlement(profileRaw.isPro);
-    const profile: UserProfile = { ...profileRaw, isPro };
-    const backoffState: BackoffState = {
-      consecutiveIgnores: reminderState.consecutiveIgnores,
-      intervalMultiplier: reminderState.intervalMultiplier,
-      pausedUntilWindow: reminderState.pausedUntilWindow,
-    };
+    set({ bootstrapError: null });
+    try {
+      const repo = await getHydraRepository();
+      const fallbackDiagnostics: AndroidAlarmDiagnostics = {
+        platform: Platform.OS === 'android' ? 'android' : 'ios',
+        exactAlarmAllowed: Platform.OS !== 'android',
+        batteryOptimizationIgnored: Platform.OS !== 'android',
+        notificationsAllowed: false,
+        bootReceiverRegistered: true,
+      };
+      const [profileRaw, presets, logs, checkins, reminderState, diagnostics] = await Promise.all([
+        repo.getProfile(),
+        repo.getPresets(),
+        repo.listDrinkLogs(),
+        repo.listDailyCheckins(),
+        repo.getReminderState(),
+        checkAndroidAlarmDiagnostics().catch(() => fallbackDiagnostics),
+      ]);
+      const isPro = await checkProEntitlement(profileRaw.isPro).catch(() => profileRaw.isPro);
+      const profile: UserProfile = { ...profileRaw, isPro };
+      const backoffState: BackoffState = {
+        consecutiveIgnores: reminderState.consecutiveIgnores,
+        intervalMultiplier: reminderState.intervalMultiplier,
+        pausedUntilWindow: reminderState.pausedUntilWindow,
+      };
 
-    const computed = await recomputeAndPersistSchedule({
-      now: new Date(),
-      profile,
-      logs,
-      backoffState,
-      snoozeUntil: reminderState.snoozeUntil,
-      weatherHighCelsius: null,
-      workoutMinutesToday: 0,
-    });
+      const computed = await recomputeAndPersistSchedule({
+        now: new Date(),
+        profile,
+        logs,
+        backoffState,
+        snoozeUntil: reminderState.snoozeUntil,
+        weatherHighCelsius: null,
+        workoutMinutesToday: 0,
+      });
 
-    set({
-      initialized: true,
-      profile,
-      presets,
-      logs,
-      checkins,
-      backoffState: {
-        consecutiveIgnores: computed.reminderState.consecutiveIgnores,
-        intervalMultiplier: computed.reminderState.intervalMultiplier,
-        pausedUntilWindow: computed.reminderState.pausedUntilWindow,
-      },
-      snoozeUntil: computed.reminderState.snoozeUntil,
-      lastNextPlan: computed.plan,
-      lastScheduledReminder: computed.reminderSummary,
-      widgetSnapshot: computed.widgetSnapshot,
-      alarmDiagnostics: diagnostics,
-    });
+      set({
+        initialized: true,
+        bootstrapError: null,
+        profile,
+        presets,
+        logs,
+        checkins,
+        backoffState: {
+          consecutiveIgnores: computed.reminderState.consecutiveIgnores,
+          intervalMultiplier: computed.reminderState.intervalMultiplier,
+          pausedUntilWindow: computed.reminderState.pausedUntilWindow,
+        },
+        snoozeUntil: computed.reminderState.snoozeUntil,
+        lastNextPlan: computed.plan,
+        lastScheduledReminder: computed.reminderSummary,
+        widgetSnapshot: computed.widgetSnapshot,
+        alarmDiagnostics: diagnostics,
+      });
+    } catch (err) {
+      console.error('[HydraPace] bootstrap failed:', err);
+      set({
+        bootstrapError:
+          err instanceof Error ? err.message : 'Unable to initialize local database.',
+      });
+    }
   },
 
   completeOnboarding: async ({ unit, weightKg, wakeTime, bedtime, primaryContainerMl }) => {

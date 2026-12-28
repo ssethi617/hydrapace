@@ -20,6 +20,24 @@ export default function Root({ children }: PropsWithChildren) {
           rel="stylesheet"
         />
         <ScrollViewStyleReset />
+        <style>{`
+          html, body, #root {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          input[type='number']::-webkit-inner-spin-button,
+          input[type='number']::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+          }
+        `}</style>
       </head>
       <body>{children}</body>
     </html>

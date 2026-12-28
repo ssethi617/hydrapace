@@ -1,6 +1,8 @@
 import {
+  ANDROID_PROGUARD_RULES,
   IOS_APP_GROUP_IDENTIFIER,
   REQUIRED_ANDROID_PERMISSIONS,
+  applyAndroidGradleProperties,
   applyAndroidManifest,
   applyIosEntitlements,
   applyIosInfoPlist,
@@ -54,5 +56,29 @@ describe('withHydraPaceNative Expo Config Plugin', () => {
     const onceLength = once.manifest['uses-permission']?.length ?? 0;
     expect(twice.manifest['uses-permission']).toHaveLength(onceLength);
     expect(twice.manifest.application?.[0]?.receiver).toHaveLength(1);
+  });
+
+  it('sets Android minSdkVersion=26 and disables R8 minification idempotently', () => {
+    const initial = [
+      { type: 'property', key: 'android.enableMinifyInReleaseBuilds', value: 'true' },
+      { type: 'property', key: 'newArchEnabled', value: 'true' },
+    ];
+    const once = applyAndroidGradleProperties(initial);
+    expect(once.find((p) => p.key === 'android.minSdkVersion')?.value).toBe('26');
+    expect(once.find((p) => p.key === 'android.enableMinifyInReleaseBuilds')?.value).toBe('false');
+    expect(once.find((p) => p.key === 'newArchEnabled')?.value).toBe('true');
+
+    const twice = applyAndroidGradleProperties(once);
+    expect(twice).toHaveLength(once.length);
+  });
+
+  it('defines ProGuard keep rules for Expo Modules, WorkManager/Room, Notifee, and Health Connect', () => {
+    expect(ANDROID_PROGUARD_RULES).toContain('expo.modules.ExpoModulesPackageList');
+    expect(ANDROID_PROGUARD_RULES).toContain('androidx.work.**');
+    expect(ANDROID_PROGUARD_RULES).toContain('androidx.room.RoomDatabase');
+    expect(ANDROID_PROGUARD_RULES).toContain('io.invertase.notifee.**');
+    expect(ANDROID_PROGUARD_RULES).toContain('app.notifee.**');
+    expect(ANDROID_PROGUARD_RULES).toContain('dev.matinzd.healthconnect.**');
+    expect(ANDROID_PROGUARD_RULES).toContain('com.hydrapace.app.**');
   });
 });

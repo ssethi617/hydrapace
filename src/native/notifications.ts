@@ -41,33 +41,37 @@ function createUniqueId(): string {
 }
 
 async function ensureChannelAndCategories(primaryVolumeLabel: string): Promise<void> {
-  if (Platform.OS === 'android') {
-    await notifee.createChannel({
-      id: PACING_CHANNEL_ID,
-      name: 'Hydration Pacing',
-      description: 'Context-aware hydration reminders ending before bedtime cutoff',
-      importance: AndroidImportance.HIGH,
-      sound: 'default',
-    });
-  }
-  if (Platform.OS === 'ios') {
-    await notifee.setNotificationCategories([
-      {
-        id: PACING_CATEGORY_ID,
-        actions: [
-          {
-            id: ACTION_LOG_PRIMARY,
-            title: `+ ${primaryVolumeLabel}`,
-            foreground: false,
-          },
-          {
-            id: ACTION_SNOOZE_30M,
-            title: 'Snooze 30m',
-            foreground: false,
-          },
-        ],
-      },
-    ]);
+  try {
+    if (Platform.OS === 'android') {
+      await notifee.createChannel({
+        id: PACING_CHANNEL_ID,
+        name: 'Hydration Pacing',
+        description: 'Context-aware hydration reminders ending before bedtime cutoff',
+        importance: AndroidImportance.HIGH,
+        sound: 'default',
+      });
+    }
+    if (Platform.OS === 'ios') {
+      await notifee.setNotificationCategories([
+        {
+          id: PACING_CATEGORY_ID,
+          actions: [
+            {
+              id: ACTION_LOG_PRIMARY,
+              title: `+ ${primaryVolumeLabel}`,
+              foreground: false,
+            },
+            {
+              id: ACTION_SNOOZE_30M,
+              title: 'Snooze 30m',
+              foreground: false,
+            },
+          ],
+        },
+      ]);
+    }
+  } catch {
+    // Non-fatal: continue gracefully if platform notification API is unavailable.
   }
 }
 
@@ -113,38 +117,71 @@ export async function scheduleExactPacingReminder(
   const title = `${windowLabel} pace check-in`;
   const body = `${remainingText} remaining before ${pacing.cutoffTime} cutoff. Tap to log without opening the app.`;
 
-  await notifee.createTriggerNotification(
-    {
-      id: PACING_TRIGGER_ID,
-      title,
-      body,
-      android: {
-        channelId: PACING_CHANNEL_ID,
-        importance: AndroidImportance.HIGH,
-        pressAction: { id: 'default' },
-        actions: [
-          {
-            title: `+ ${primaryLabel}`,
-            pressAction: { id: ACTION_LOG_PRIMARY },
-          },
-          {
-            title: 'Snooze 30m',
-            pressAction: { id: ACTION_SNOOZE_30M },
-          },
-        ],
-      },
-      ios: {
-        categoryId: PACING_CATEGORY_ID,
-      },
+  const notification = {
+    id: PACING_TRIGGER_ID,
+    title,
+    body,
+    android: {
+      channelId: PACING_CHANNEL_ID,
+      importance: AndroidImportance.HIGH,
+      pressAction: { id: 'default' },
+      actions: [
+        {
+          title: `+ ${primaryLabel}`,
+          pressAction: { id: ACTION_LOG_PRIMARY },
+        },
+        {
+          title: 'Snooze 30m',
+          pressAction: { id: ACTION_SNOOZE_30M },
+        },
+      ],
     },
-    {
+    ios: {
+      categoryId: PACING_CATEGORY_ID,
+    },
+  };
+
+  let useExactAlarm = Platform.OS !== 'android';
+  if (Platform.OS === 'android') {
+    try {
+      const settings = await notifee.getNotificationSettings();
+      useExactAlarm = settings.android.alarm === 1;
+    } catch {
+      useExactAlarm = false;
+    }
+  }
+
+  const preferredAlarmType = useExactAlarm
+    ? AlarmType.SET_EXACT_AND_ALLOW_WHILE_IDLE
+    : AlarmType.SET_AND_ALLOW_WHILE_IDLE;
+
+  try {
+    await notifee.createTriggerNotification(notification, {
       type: TriggerType.TIMESTAMP,
       timestamp: triggerTime,
       alarmManager: {
-        type: AlarmType.SET_EXACT_AND_ALLOW_WHILE_IDLE,
+        type: preferredAlarmType,
       },
+    });
+  } catch {
+    if (useExactAlarm) {
+      try {
+        await notifee.createTriggerNotification(notification, {
+          type: TriggerType.TIMESTAMP,
+          timestamp: triggerTime,
+          alarmManager: {
+            type: AlarmType.SET_AND_ALLOW_WHILE_IDLE,
+          },
+        });
+      } catch {
+        lastScheduled = null;
+        return null;
+      }
+    } else {
+      lastScheduled = null;
+      return null;
     }
-  );
+  }
 
   lastScheduled = {
     scheduledAt: plan.scheduledAt,
@@ -249,39 +286,71 @@ async function handleBackgroundEvent(event: Event): Promise<void> {
 export function registerBackgroundNotificationHandler(): void {
   if (handlerRegistered) return;
   handlerRegistered = true;
-  notifee.onBackgroundEvent(handleBackgroundEvent);
+  try {
+    notifee.onBackgroundEvent(handleBackgroundEvent);
+  } catch {
+    handlerRegistered = false;
+  }
 }
 
 export async function checkAndroidAlarmDiagnostics(): Promise<AndroidAlarmDiagnostics> {
   if (Platform.OS !== 'android') {
+    try {
+      const settings = await notifee.getNotificationSettings();
+      return {
+        platform: 'ios',
+        exactAlarmAllowed: true,
+        batteryOptimizationIgnored: true,
+        notificationsAllowed: settings.authorizationStatus >= AuthorizationStatus.AUTHORIZED,
+        bootReceiverRegistered: true,
+      };
+    } catch {
+      return {
+        platform: 'ios',
+        exactAlarmAllowed: true,
+        batteryOptimizationIgnored: true,
+        notificationsAllowed: false,
+        bootReceiverRegistered: true,
+      };
+    }
+  }
+  try {
     const settings = await notifee.getNotificationSettings();
+    const batteryOptimized = await notifee.isBatteryOptimizationEnabled();
     return {
-      platform: 'ios',
-      exactAlarmAllowed: true,
-      batteryOptimizationIgnored: true,
+      platform: 'android',
+      exactAlarmAllowed: settings.android.alarm === 1,
+      batteryOptimizationIgnored: !batteryOptimized,
       notificationsAllowed: settings.authorizationStatus >= AuthorizationStatus.AUTHORIZED,
       bootReceiverRegistered: true,
     };
+  } catch {
+    return {
+      platform: 'android',
+      exactAlarmAllowed: false,
+      batteryOptimizationIgnored: false,
+      notificationsAllowed: false,
+      bootReceiverRegistered: true,
+    };
   }
-  const settings = await notifee.getNotificationSettings();
-  const batteryOptimized = await notifee.isBatteryOptimizationEnabled();
-  return {
-    platform: 'android',
-    exactAlarmAllowed: settings.android.alarm === 1,
-    batteryOptimizationIgnored: !batteryOptimized,
-    notificationsAllowed: settings.authorizationStatus >= AuthorizationStatus.AUTHORIZED,
-    bootReceiverRegistered: true,
-  };
 }
 
 export async function openExactAlarmSettings(): Promise<void> {
   if (Platform.OS === 'android') {
-    await notifee.openAlarmPermissionSettings();
+    try {
+      await notifee.openAlarmPermissionSettings();
+    } catch {
+      // Settings screen may not be supported on older Android OEM builds.
+    }
   }
 }
 
 export async function openBatteryOptimizationSettings(): Promise<void> {
   if (Platform.OS === 'android') {
-    await notifee.openBatteryOptimizationSettings();
+    try {
+      await notifee.openBatteryOptimizationSettings();
+    } catch {
+      // Settings screen may not be supported on older Android OEM builds.
+    }
   }
 }

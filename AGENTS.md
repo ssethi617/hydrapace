@@ -6,7 +6,7 @@
 - **Product:** HydraPace (MVP v1.0) — local-first, offline-first hydration pacing app for iOS, Android, and Web preview.
 - **Stack:** React Native + Expo SDK 58 (Continuous Native Generation / Prebuild) + Expo Router (`src/app/`) + TypeScript (`strict: true`, `noUncheckedIndexedAccess: true`).
 - **Storage & State:** Local SQLite (`expo-sqlite` + Drizzle ORM in `src/data/`, with `localStorage` `.web.ts` adapter for Web preview) and Zustand (`src/store/`) as a thin reactive bridge.
-- **Styling:** NativeWind v4.2.7 (Tailwind CSS 3) with full Mineral Daylight (Light) and Midnight Reef (Dark) themes. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and `.agents/rules/ui-design-system.md`.
+- **Styling:** Typed Mineral Daylight (Light) and Midnight Reef (Dark) theme tokens (`src/theme/`) with `StyleSheet`, `react-native-svg`, and `lucide-react-native`. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and `.agents/rules/ui-design-system.md`.
 - **Native Capabilities:** `@notifee/react-native` (exact alarms & background action handlers), `react-native-health`, `react-native-health-connect` v5.2, `react-native-purchases`, and Expo Config Plugin (`src/plugins/withHydraPaceNative.ts`).
 
 ## Hard Invariants (Never Violate)

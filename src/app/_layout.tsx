@@ -1,5 +1,3 @@
-import '../global.css';
-
 import {
   PlusJakartaSans_400Regular,
   PlusJakartaSans_500Medium,
@@ -11,8 +9,9 @@ import {
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppShell } from '@/components';
@@ -21,13 +20,19 @@ import { useHydraStore } from '@/store/useHydraStore';
 import { FONT_FAMILY, HydraThemeProvider, useHydraTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
-registerBackgroundNotificationHandler();
+try {
+  registerBackgroundNotificationHandler();
+} catch {
+  // Non-fatal: background notification listener may be unavailable on some runtimes.
+}
 
 function NavigationGate() {
   const router = useRouter();
   const segments = useSegments();
   const { colors, isDark } = useHydraTheme();
   const initialized = useHydraStore((s) => s.initialized);
+  const bootstrapError = useHydraStore((s) => s.bootstrapError);
+  const bootstrap = useHydraStore((s) => s.bootstrap);
   const onboardingCompleted = useHydraStore((s) => s.profile.onboardingCompleted);
 
   useEffect(() => {
@@ -39,6 +44,60 @@ function NavigationGate() {
       router.replace('/(tabs)');
     }
   }, [initialized, onboardingCompleted, router, segments]);
+
+  if (!initialized && bootstrapError) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: colors.canvas,
+          alignItems: 'center',
+          justifyContent: 'center',
+          paddingHorizontal: 28,
+          gap: 14,
+        }}
+      >
+        <Text
+          style={{
+            fontFamily: FONT_FAMILY.extrabold,
+            fontSize: 19,
+            color: colors.ink,
+            textAlign: 'center',
+          }}
+        >
+          Unable to start HydraPace
+        </Text>
+        <Text
+          style={{
+            fontFamily: FONT_FAMILY.medium,
+            fontSize: 13.5,
+            color: colors.inkSecondary,
+            textAlign: 'center',
+            lineHeight: 20,
+          }}
+        >
+          {bootstrapError}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            bootstrap().catch(() => {});
+          }}
+          style={{
+            marginTop: 4,
+            backgroundColor: colors.primary,
+            paddingHorizontal: 24,
+            paddingVertical: 12,
+            borderRadius: 14,
+          }}
+        >
+          <Text style={{ fontFamily: FONT_FAMILY.bold, fontSize: 14, color: colors.primaryContrast }}>
+            Retry
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   if (!initialized) {
     return (
@@ -73,8 +132,9 @@ function NavigationGate() {
 export default function RootLayout() {
   const bootstrap = useHydraStore((s) => s.bootstrap);
   const themeMode = useHydraStore((s) => s.profile.themeMode);
+  const [fontTimedOut, setFontTimedOut] = useState(false);
 
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
     PlusJakartaSans_600SemiBold,
@@ -83,22 +143,31 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setFontTimedOut(true);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     bootstrap().catch(() => {});
   }, [bootstrap]);
 
   useEffect(() => {
-    if (fontsLoaded) {
+    if (fontsLoaded || fontError || fontTimedOut) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [fontsLoaded]);
+  }, [fontError, fontTimedOut, fontsLoaded]);
 
   return (
-    <SafeAreaProvider>
-      <HydraThemeProvider themeMode={themeMode}>
-        <AppShell>
-          <NavigationGate />
-        </AppShell>
-      </HydraThemeProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <HydraThemeProvider themeMode={themeMode}>
+          <AppShell>
+            <NavigationGate />
+          </AppShell>
+        </HydraThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
