@@ -1,11 +1,14 @@
 import {
+  calculateEndOfDaySummaryTime,
   calculateNextReminder,
   computeCutoffMinutes,
+  computeNextMorningWakeDate,
   computePacingWindows,
   evaluatePacingStatus,
   formatMinutesToTime,
   getNextWindowName,
   parseTimeToMinutes,
+  resolveWindowAtTimestamp,
 } from '@/domain/pacing';
 import { createInitialBackoffState } from '@/domain/backoff';
 
@@ -16,8 +19,8 @@ const PROFILE = {
   primaryContainerMl: 750,
 };
 
-function makeLocalDate(hours: number, minutes: number): Date {
-  return new Date(2026, 11, 27, hours, minutes, 0, 0);
+function makeLocalDate(hours: number, minutes: number, dayOffset = 0): Date {
+  return new Date(2026, 11, 27 + dayOffset, hours, minutes, 0, 0);
 }
 
 describe('pacing domain', () => {
@@ -32,6 +35,53 @@ describe('pacing domain', () => {
     expect(getNextWindowName('morning')).toBe('afternoon');
     expect(getNextWindowName('afternoon')).toBe('evening');
     expect(getNextWindowName('evening')).toBeNull();
+  });
+
+  it('resolves window at timestamp including overnight schedules', () => {
+    // Standard 07:00–21:00 activeSpan=840m -> morning 07:00–12:36, afternoon 12:36–18:12, evening 18:12–21:00
+    expect(resolveWindowAtTimestamp(makeLocalDate(9, 0), PROFILE)).toBe('morning');
+    expect(resolveWindowAtTimestamp(makeLocalDate(12, 36), PROFILE)).toBe('afternoon');
+    expect(resolveWindowAtTimestamp(makeLocalDate(18, 12), PROFILE)).toBe('evening');
+
+    // Overnight shift: 22:00 wake -> 14:00 bed -> 12:00 cutoff (activeSpan=840m)
+    const overnight = { wakeTime: '22:00', bedtime: '14:00', cutoffMinutesBeforeBed: 120 };
+    expect(resolveWindowAtTimestamp(makeLocalDate(1, 0), overnight)).toBe('morning');
+    expect(resolveWindowAtTimestamp(makeLocalDate(5, 0), overnight)).toBe('afternoon');
+    expect(resolveWindowAtTimestamp(makeLocalDate(10, 0), overnight)).toBe('evening');
+  });
+
+  it('computes next morning wake date (+15m) and end-of-day summary time (-15m before cutoff)', () => {
+    expect(computeNextMorningWakeDate(makeLocalDate(5, 30), PROFILE)).toEqual(makeLocalDate(7, 15, 0));
+    expect(computeNextMorningWakeDate(makeLocalDate(7, 15), PROFILE)).toEqual(makeLocalDate(7, 15, 1));
+    expect(computeNextMorningWakeDate(makeLocalDate(21, 10), PROFILE)).toEqual(makeLocalDate(7, 15, 1));
+
+    // Late-night wake wrap (23:50 + 15m = 00:05)
+    expect(computeNextMorningWakeDate(makeLocalDate(0, 1), { wakeTime: '23:50' })).toEqual(
+      makeLocalDate(0, 5, 0)
+    );
+    expect(computeNextMorningWakeDate(makeLocalDate(23, 55), { wakeTime: '23:50' })).toEqual(
+      makeLocalDate(0, 5, 1)
+    );
+
+    // Cutoff 21:00 -> summary 20:45
+    expect(calculateEndOfDaySummaryTime(makeLocalDate(10, 0), PROFILE)).toEqual(
+      makeLocalDate(20, 45, 0)
+    );
+    expect(calculateEndOfDaySummaryTime(makeLocalDate(20, 45), PROFILE)).toEqual(
+      makeLocalDate(20, 45, 1)
+    );
+    expect(calculateEndOfDaySummaryTime(makeLocalDate(21, 30), PROFILE)).toEqual(
+      makeLocalDate(20, 45, 1)
+    );
+
+    // Midnight cutoff wrap (02:00 bed, 120m cutoff -> 00:00 cutoff -> 23:45 summary)
+    const midnightCutoff = { bedtime: '02:00', cutoffMinutesBeforeBed: 120 };
+    expect(calculateEndOfDaySummaryTime(makeLocalDate(15, 0), midnightCutoff)).toEqual(
+      makeLocalDate(23, 45, 0)
+    );
+    expect(calculateEndOfDaySummaryTime(makeLocalDate(23, 50), midnightCutoff)).toEqual(
+      makeLocalDate(23, 45, 1)
+    );
   });
 
   it('splits daily goal into 40/40/20 windows between wakeTime and cutoffTime', () => {
@@ -126,7 +176,7 @@ describe('pacing domain', () => {
     expect(sleep.paceState).toBe('cutoff');
   });
 
-  it('never schedules reminders past cutoffTime, when goal is met, or during sleep', () => {
+  it('schedules next morning wakeup instead of null when goal is met, at cutoff, or during sleep', () => {
     const goalMet = calculateNextReminder({
       now: makeLocalDate(12, 0),
       profile: PROFILE,
@@ -134,8 +184,11 @@ describe('pacing domain', () => {
       todayLogs: [{ timestamp: makeLocalDate(9, 0).toISOString(), effectiveVolumeMl: 2000 }],
       backoffState: createInitialBackoffState(),
     });
-    expect(goalMet.scheduledAt).toBeNull();
-    expect(goalMet.reason).toBe('goal_met');
+    expect(goalMet.scheduledAt).toBe(makeLocalDate(7, 15, 1).toISOString());
+    expect(goalMet.delayMinutes).toBe(1155);
+    expect(goalMet.targetWindow).toBe('morning');
+    expect(goalMet.reason).toBe('next_morning_wakeup');
+    expect(goalMet.intervalMinutes).toBeNull();
 
     const cutoff = calculateNextReminder({
       now: makeLocalDate(21, 10),
@@ -144,21 +197,27 @@ describe('pacing domain', () => {
       todayLogs: [],
       backoffState: createInitialBackoffState(),
     });
-    expect(cutoff.scheduledAt).toBeNull();
-    expect(cutoff.reason).toBe('cutoff_reached');
+    expect(cutoff.scheduledAt).toBe(makeLocalDate(7, 15, 1).toISOString());
+    expect(cutoff.delayMinutes).toBe(605);
+    expect(cutoff.targetWindow).toBe('morning');
+    expect(cutoff.reason).toBe('next_morning_wakeup');
+    expect(cutoff.intervalMinutes).toBeNull();
 
-    const sleep = calculateNextReminder({
-      now: makeLocalDate(2, 0),
+    const preWakeSleep = calculateNextReminder({
+      now: makeLocalDate(5, 30),
       profile: PROFILE,
       totalGoalMl: 2000,
       todayLogs: [],
       backoffState: createInitialBackoffState(),
     });
-    expect(sleep.scheduledAt).toBeNull();
-    expect(sleep.reason).toBe('sleep_window');
+    expect(preWakeSleep.scheduledAt).toBe(makeLocalDate(7, 15, 0).toISOString());
+    expect(preWakeSleep.delayMinutes).toBe(105);
+    expect(preWakeSleep.targetWindow).toBe('morning');
+    expect(preWakeSleep.reason).toBe('next_morning_wakeup');
+    expect(preWakeSleep.intervalMinutes).toBeNull();
   });
 
-  it('handles adaptive backoff pause, snooze, and back-dated catch-up recalculation', () => {
+  it('handles adaptive backoff pause, cross-window classification, snooze, and back-dated catch-up recalculation', () => {
     // Active window pacing with negative alcohol entry ignored for recent-drink cooldown
     const pacing = calculateNextReminder({
       now: makeLocalDate(10, 0),
@@ -172,6 +231,7 @@ describe('pacing domain', () => {
     });
     expect(pacing.reason).toBe('window_pacing');
     expect(pacing.scheduledAt).not.toBeNull();
+    expect(pacing.targetWindow).toBe('morning');
 
     // No positive logs yet
     const freshMorning = calculateNextReminder({
@@ -182,8 +242,20 @@ describe('pacing domain', () => {
       backoffState: createInitialBackoffState(),
     });
     expect(freshMorning.reason).toBe('window_pacing');
+    expect(freshMorning.targetWindow).toBe('morning');
 
-    // Back-dated catch-up satisfies morning window -> skips straight to afternoon window!
+    // Late morning pacing whose delay lands in afternoon must label targetWindow as afternoon
+    const crossWindowPacing = calculateNextReminder({
+      now: makeLocalDate(12, 20),
+      profile: PROFILE,
+      totalGoalMl: 2500,
+      todayLogs: [],
+      backoffState: createInitialBackoffState(),
+    });
+    expect(crossWindowPacing.reason).toBe('window_pacing');
+    expect(crossWindowPacing.targetWindow).toBe('afternoon');
+
+    // Back-dated catch-up satisfies morning window -> skips straight to afternoon window
     const backDated = calculateNextReminder({
       now: makeLocalDate(10, 0),
       profile: PROFILE,
@@ -211,7 +283,7 @@ describe('pacing domain', () => {
     expect(paused.reason).toBe('backoff_paused_until_next_window');
     expect(paused.targetWindow).toBe('afternoon');
 
-    // Evening window target met -> no next window, stops cleanly at cutoff
+    // Evening window target met -> no next window, schedules next morning wakeup
     const eveningWaitCutoff = calculateNextReminder({
       now: makeLocalDate(19, 0),
       profile: PROFILE,
@@ -219,7 +291,9 @@ describe('pacing domain', () => {
       todayLogs: [{ timestamp: makeLocalDate(18, 30).toISOString(), effectiveVolumeMl: 450 }],
       backoffState: createInitialBackoffState(),
     });
-    expect(eveningWaitCutoff.reason).toBe('cutoff_reached');
+    expect(eveningWaitCutoff.reason).toBe('next_morning_wakeup');
+    expect(eveningWaitCutoff.targetWindow).toBe('morning');
+    expect(eveningWaitCutoff.scheduledAt).toBe(makeLocalDate(7, 15, 1).toISOString());
 
     // Late evening near cutoff cannot schedule past cutoff
     const nearCutoffSafe = calculateNextReminder({
@@ -231,6 +305,7 @@ describe('pacing domain', () => {
     });
     expect(nearCutoffSafe.reason).toBe('window_pacing');
     expect(nearCutoffSafe.delayMinutes).toBe(30);
+    expect(nearCutoffSafe.targetWindow).toBe('evening');
 
     const tooCloseToCutoff = calculateNextReminder({
       now: makeLocalDate(20, 50),
@@ -239,10 +314,11 @@ describe('pacing domain', () => {
       todayLogs: [],
       backoffState: createInitialBackoffState(),
     });
-    expect(tooCloseToCutoff.reason).toBe('cutoff_reached');
-    expect(tooCloseToCutoff.scheduledAt).toBeNull();
+    expect(tooCloseToCutoff.reason).toBe('next_morning_wakeup');
+    expect(tooCloseToCutoff.scheduledAt).toBe(makeLocalDate(7, 15, 1).toISOString());
+    expect(tooCloseToCutoff.targetWindow).toBe('morning');
 
-    // Snooze within window vs snooze past cutoff
+    // Snooze within window, snooze crossing into afternoon, vs snooze past cutoff
     const snoozedOk = calculateNextReminder({
       now: makeLocalDate(10, 0),
       profile: PROFILE,
@@ -253,6 +329,18 @@ describe('pacing domain', () => {
     });
     expect(snoozedOk.reason).toBe('snoozed');
     expect(snoozedOk.delayMinutes).toBe(30);
+    expect(snoozedOk.targetWindow).toBe('morning');
+
+    const snoozedIntoAfternoon = calculateNextReminder({
+      now: makeLocalDate(12, 20),
+      profile: PROFILE,
+      totalGoalMl: 2000,
+      todayLogs: [],
+      backoffState: createInitialBackoffState(),
+      snoozeUntil: makeLocalDate(12, 50),
+    });
+    expect(snoozedIntoAfternoon.reason).toBe('snoozed');
+    expect(snoozedIntoAfternoon.targetWindow).toBe('afternoon');
 
     const snoozedPastCutoff = calculateNextReminder({
       now: makeLocalDate(20, 45),
@@ -262,10 +350,11 @@ describe('pacing domain', () => {
       backoffState: createInitialBackoffState(),
       snoozeUntil: makeLocalDate(21, 15),
     });
-    expect(snoozedPastCutoff.reason).toBe('cutoff_reached');
-    expect(snoozedPastCutoff.scheduledAt).toBeNull();
+    expect(snoozedPastCutoff.reason).toBe('next_morning_wakeup');
+    expect(snoozedPastCutoff.scheduledAt).toBe(makeLocalDate(7, 15, 1).toISOString());
+    expect(snoozedPastCutoff.targetWindow).toBe('morning');
 
-    // Exact cutoff boundary edge: 1 min left in afternoon waits >=15 min; near-cutoff wait cancels
+    // Exact cutoff boundary edge: evening paused falls through to next morning wakeup
     const lateEveningPaused = calculateNextReminder({
       now: makeLocalDate(20, 40),
       profile: { ...PROFILE, wakeTime: '07:00', bedtime: '23:00', cutoffMinutesBeforeBed: 120 },
@@ -277,9 +366,10 @@ describe('pacing domain', () => {
         pausedUntilWindow: 'evening',
       },
     });
-    expect(lateEveningPaused.reason).toBe('cutoff_reached');
+    expect(lateEveningPaused.reason).toBe('next_morning_wakeup');
+    expect(lateEveningPaused.scheduledAt).toBe(makeLocalDate(7, 15, 1).toISOString());
 
-    // Afternoon paused right before a tiny 12-min evening window -> delay=15 >= minutesUntilCutoff=15
+    // Afternoon paused right before a tiny 15-min evening window -> delay=15 >= minutesUntilCutoff=15
     const shortEveningWait = calculateNextReminder({
       now: makeLocalDate(8, 45),
       profile: { wakeTime: '08:00', bedtime: '11:00', cutoffMinutesBeforeBed: 120, primaryContainerMl: 500 },
@@ -291,25 +381,26 @@ describe('pacing domain', () => {
         pausedUntilWindow: 'evening',
       },
     });
-    expect(shortEveningWait.reason).toBe('cutoff_reached');
+    expect(shortEveningWait.reason).toBe('next_morning_wakeup');
+    expect(shortEveningWait.scheduledAt).toBe(makeLocalDate(8, 15, 1).toISOString());
 
-    // Evening active right at end of window edge (minutesLeftInWindow == 0 via clock check fallback)
-    const zeroSpanProfile = {
-      wakeTime: '07:00',
-      bedtime: '23:00',
-      cutoffMinutesBeforeBed: 120,
-      primaryContainerMl: 500,
-    };
+    // Evening active right at end of window edge
     const almostCutoff = calculateNextReminder({
       now: makeLocalDate(20, 59),
-      profile: zeroSpanProfile,
+      profile: {
+        wakeTime: '07:00',
+        bedtime: '23:00',
+        cutoffMinutesBeforeBed: 120,
+        primaryContainerMl: 500,
+      },
       totalGoalMl: 2000,
       todayLogs: [],
       backoffState: createInitialBackoffState(),
     });
-    expect(almostCutoff.reason).toBe('cutoff_reached');
+    expect(almostCutoff.reason).toBe('next_morning_wakeup');
+    expect(almostCutoff.scheduledAt).toBe(makeLocalDate(7, 15, 1).toISOString());
 
-    // Custom backoff with activeWindow null wouldn't occur; check remainingWindowDeficit with 0
+    // Custom late afternoon boundary always returns next morning wakeup (never null)
     const noonMet = calculateNextReminder({
       now: makeLocalDate(18, 11),
       profile: { wakeTime: '08:00', bedtime: '20:30', cutoffMinutesBeforeBed: 120, primaryContainerMl: 500 },
@@ -317,6 +408,7 @@ describe('pacing domain', () => {
       todayLogs: [],
       backoffState: createInitialBackoffState(),
     });
-    expect(noonMet.scheduledAt).toBeNull();
+    expect(noonMet.scheduledAt).not.toBeNull();
+    expect(noonMet.reason).toBe('next_morning_wakeup');
   });
 });

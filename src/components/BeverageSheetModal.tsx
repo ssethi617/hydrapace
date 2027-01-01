@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Clock, Trash2, X } from 'lucide-react-native';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   BEVERAGE_TYPES,
@@ -64,6 +67,7 @@ export function BeverageSheetModal({
   onDelete,
 }: BeverageSheetModalProps) {
   const { colors } = useHydraTheme();
+  const insets = useSafeAreaInsets();
   const [beverageType, setBeverageType] = useState<BeverageType>('water');
   const [volumeInput, setVolumeInput] = useState('250');
   const [minutesAgo, setMinutesAgo] = useState<number>(0);
@@ -136,10 +140,11 @@ export function BeverageSheetModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{
           flex: 1,
-          backgroundColor: 'rgba(4,12,20,0.52)',
+          backgroundColor: 'rgba(4,12,20,0.62)',
           justifyContent: 'flex-end',
           alignItems: 'center',
         }}
@@ -153,7 +158,7 @@ export function BeverageSheetModal({
             borderTopLeftRadius: 28,
             borderTopRightRadius: 28,
             paddingTop: 12,
-            paddingBottom: 18,
+            paddingBottom: Math.max(18, insets.bottom + 10),
             paddingHorizontal: 18,
             borderWidth: 1,
             borderColor: colors.border,
@@ -215,7 +220,11 @@ export function BeverageSheetModal({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 10 }}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: 12, paddingBottom: 10 }}
+          >
             {/* Beverage grid */}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
               {BEVERAGE_TYPES.map((type) => {
@@ -355,7 +364,7 @@ export function BeverageSheetModal({
                 </Text>
               </View>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {OFFSET_OPTIONS.map((opt) => {
                   const selected = Math.abs(minutesAgo - opt.minutesAgo) <= 3;
                   return (
@@ -386,7 +395,7 @@ export function BeverageSheetModal({
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
 
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <TextInput
@@ -466,7 +475,7 @@ export function BeverageSheetModal({
             </Pressable>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

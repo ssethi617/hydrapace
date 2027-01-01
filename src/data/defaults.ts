@@ -13,6 +13,9 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   isPro: false,
   onboardingCompleted: false,
   themeMode: 'dark',
+  tankTheme: 'reef',
+  soundPack: 'crystal_stream',
+  reducedMotion: false,
 };
 
 export function createDefaultPresets(primaryVolumeMl = 750): ContainerPreset[] {

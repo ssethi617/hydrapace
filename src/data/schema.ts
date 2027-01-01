@@ -23,6 +23,9 @@ export const userProfileTable = sqliteTable('user_profile', {
   isPro: integer('is_pro', { mode: 'boolean' }).notNull().default(false),
   onboardingCompleted: integer('onboarding_completed', { mode: 'boolean' }).notNull().default(false),
   themeMode: text('theme_mode').notNull().default('system'),
+  tankTheme: text('tank_theme').notNull().default('reef'),
+  soundPack: text('sound_pack').notNull().default('crystal_stream'),
+  reducedMotion: integer('reduced_motion', { mode: 'boolean' }).notNull().default(false),
 });
 
 export const containerPresetsTable = sqliteTable('container_presets', {
@@ -32,11 +35,6 @@ export const containerPresetsTable = sqliteTable('container_presets', {
   beverageType: text('beverage_type').notNull(),
   isPrimary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
   sortOrder: integer('sort_order').notNull().default(0),
-});
-
-export const dailyCheckinsTable = sqliteTable('daily_checkins', {
-  date: text('date').primaryKey(),
-  energyLevel: text('energy_level').notNull(),
 });
 
 export const reminderStateTable = sqliteTable('reminder_state', {

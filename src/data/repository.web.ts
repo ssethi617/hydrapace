@@ -1,4 +1,4 @@
-import type { ContainerPreset, DailyCheckin, DrinkLog, UserProfile } from '@/domain';
+import type { ContainerPreset, DrinkLog, HydraBackupPayloadV1, UserProfile } from '@/domain';
 import { DEFAULT_REMINDER_STATE, DEFAULT_USER_PROFILE, createDefaultPresets } from './defaults';
 import type { HydraRepository, ReminderStateRecord } from './repository.types';
 
@@ -8,7 +8,6 @@ interface WebStoreShape {
   profile: UserProfile;
   presets: ContainerPreset[];
   logs: DrinkLog[];
-  checkins: DailyCheckin[];
   reminderState: ReminderStateRecord;
 }
 
@@ -17,7 +16,6 @@ function createEmptyStore(): WebStoreShape {
     profile: { ...DEFAULT_USER_PROFILE },
     presets: createDefaultPresets(DEFAULT_USER_PROFILE.primaryContainerMl),
     logs: [],
-    checkins: [],
     reminderState: { ...DEFAULT_REMINDER_STATE },
   };
 }
@@ -27,6 +25,27 @@ function canUseStorage(): boolean {
 }
 
 let memoryFallback: WebStoreShape = createEmptyStore();
+
+function normalizeProfile(raw: Partial<UserProfile> | undefined): UserProfile {
+  return {
+    ...DEFAULT_USER_PROFILE,
+    ...(raw ?? {}),
+    id: 1,
+    themeMode: 'dark',
+    tankTheme:
+      raw?.tankTheme === 'reef' || raw?.tankTheme === 'glacier' || raw?.tankTheme === 'zen'
+        ? raw.tankTheme
+        : 'reef',
+    soundPack:
+      raw?.soundPack === 'crystal_stream' ||
+      raw?.soundPack === 'glacier_ice' ||
+      raw?.soundPack === 'raindrop' ||
+      raw?.soundPack === 'quiet'
+        ? raw.soundPack
+        : 'crystal_stream',
+    reducedMotion: Boolean(raw?.reducedMotion),
+  };
+}
 
 function readStore(): WebStoreShape {
   if (!canUseStorage()) {
@@ -43,12 +62,12 @@ function readStore(): WebStoreShape {
     }
     const candidate = parsed as Partial<WebStoreShape>;
     return {
-      profile: candidate.profile ?? { ...DEFAULT_USER_PROFILE },
-      presets: Array.isArray(candidate.presets) && candidate.presets.length > 0
-        ? candidate.presets
-        : createDefaultPresets(DEFAULT_USER_PROFILE.primaryContainerMl),
+      profile: normalizeProfile(candidate.profile),
+      presets:
+        Array.isArray(candidate.presets) && candidate.presets.length > 0
+          ? candidate.presets
+          : createDefaultPresets(DEFAULT_USER_PROFILE.primaryContainerMl),
       logs: Array.isArray(candidate.logs) ? candidate.logs : [],
-      checkins: Array.isArray(candidate.checkins) ? candidate.checkins : [],
       reminderState: candidate.reminderState ?? { ...DEFAULT_REMINDER_STATE },
     };
   } catch {
@@ -75,7 +94,7 @@ export function createWebRepository(): HydraRepository {
     },
     async saveProfile(profile: UserProfile): Promise<UserProfile> {
       const store = readStore();
-      const updated = { ...profile, id: 1 };
+      const updated = normalizeProfile(profile);
       writeStore({ ...store, profile: updated });
       return updated;
     },
@@ -127,21 +146,6 @@ export function createWebRepository(): HydraRepository {
         logs: store.logs.map((item) => (item.id === id ? { ...item, externalSyncId } : item)),
       });
     },
-    async listDailyCheckins(sinceDate?: string): Promise<DailyCheckin[]> {
-      const checkins = readStore().checkins;
-      const filtered = sinceDate ? checkins.filter((c) => c.date >= sinceDate) : checkins;
-      return [...filtered].sort((a, b) => a.date.localeCompare(b.date));
-    },
-    async upsertDailyCheckin(checkin: DailyCheckin): Promise<DailyCheckin> {
-      const store = readStore();
-      const existingIdx = store.checkins.findIndex((c) => c.date === checkin.date);
-      const nextCheckins =
-        existingIdx >= 0
-          ? store.checkins.map((c, i) => (i === existingIdx ? checkin : c))
-          : [...store.checkins, checkin];
-      writeStore({ ...store, checkins: nextCheckins });
-      return checkin;
-    },
     async getReminderState(): Promise<ReminderStateRecord> {
       return { ...readStore().reminderState };
     },
@@ -149,6 +153,26 @@ export function createWebRepository(): HydraRepository {
       const store = readStore();
       writeStore({ ...store, reminderState: { ...state } });
       return { ...state };
+    },
+    async replaceAllFromBackup(payload: HydraBackupPayloadV1): Promise<void> {
+      const nextProfile = normalizeProfile({
+        ...payload.profile,
+        id: 1,
+        onboardingCompleted: true,
+      });
+      const nextPresets =
+        payload.presets.length > 0
+          ? payload.presets.map((p, idx) => ({ ...p, sortOrder: idx }))
+          : createDefaultPresets(nextProfile.primaryContainerMl);
+      const nextLogs = [...payload.drinkLogs].sort((a, b) =>
+        b.timestamp.localeCompare(a.timestamp)
+      );
+      writeStore({
+        profile: nextProfile,
+        presets: nextPresets,
+        logs: nextLogs,
+        reminderState: { ...payload.reminderState },
+      });
     },
     async clearAllData(): Promise<void> {
       writeStore(createEmptyStore());

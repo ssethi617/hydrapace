@@ -56,6 +56,25 @@ function extractRawTiltDeg(measurement: DeviceMotionMeasurement): number | null 
   return null;
 }
 
+function extractShakeAccelG(measurement: DeviceMotionMeasurement): number {
+  const accel = measurement.acceleration;
+  if (!accel) {
+    return 0;
+  }
+  const { x, y, z } = accel;
+  if (
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    typeof z !== 'number' ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(z)
+  ) {
+    return 0;
+  }
+  return Math.hypot(x, y, z) / STANDARD_GRAVITY;
+}
+
 export function subscribeDeviceMotion(onUpdate: MotionTiltHandler): () => void {
   let disposed = false;
   let subscription: DeviceMotionSubscription | null = null;
@@ -82,28 +101,32 @@ export function subscribeDeviceMotion(onUpdate: MotionTiltHandler): () => void {
         }
         try {
           const rawTiltDeg = extractRawTiltDeg(measurement);
-          if (rawTiltDeg === null) {
+          const shakeAccelG = extractShakeAccelG(measurement);
+          if (rawTiltDeg === null && shakeAccelG <= 0) {
             return;
           }
           const nowMs = Date.now();
           let angularSpeedDegPerSec = 0;
 
-          if (!hasSample) {
-            hasSample = true;
-            smoothedTiltDeg = rawTiltDeg;
-          } else {
-            const prevTiltDeg = smoothedTiltDeg;
-            smoothedTiltDeg = smoothedTiltDeg + SMOOTHING_ALPHA * (rawTiltDeg - smoothedTiltDeg);
-            const dtSec = Math.max(0.016, (nowMs - lastTimestampMs) / 1000);
-            angularSpeedDegPerSec = (smoothedTiltDeg - prevTiltDeg) / dtSec;
+          if (rawTiltDeg !== null) {
+            if (!hasSample) {
+              hasSample = true;
+              smoothedTiltDeg = rawTiltDeg;
+            } else {
+              const prevTiltDeg = smoothedTiltDeg;
+              smoothedTiltDeg = smoothedTiltDeg + SMOOTHING_ALPHA * (rawTiltDeg - smoothedTiltDeg);
+              const dtSec = Math.max(0.016, (nowMs - lastTimestampMs) / 1000);
+              angularSpeedDegPerSec = (smoothedTiltDeg - prevTiltDeg) / dtSec;
+            }
+            lastTimestampMs = nowMs;
           }
-          lastTimestampMs = nowMs;
 
           const physics = computeTiltSloshPhysics({
             tiltDeg: smoothedTiltDeg,
             angularSpeedDegPerSec,
             nowMs,
             lastSloshAtMs,
+            shakeAccelG,
           });
           if (physics.shouldTriggerSloshSound) {
             lastSloshAtMs = nowMs;

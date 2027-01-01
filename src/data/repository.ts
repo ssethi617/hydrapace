@@ -4,12 +4,13 @@ import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import type {
   BeverageType,
   ContainerPreset,
-  DailyCheckin,
   DrinkLog,
-  EnergyLevel,
+  HydraBackupPayloadV1,
   LogSource,
   PacingWindowName,
   ReminderReason,
+  SoundPack,
+  TankTheme,
   ThemeMode,
   UnitPreference,
   UserProfile,
@@ -18,7 +19,6 @@ import { DEFAULT_REMINDER_STATE, DEFAULT_USER_PROFILE, createDefaultPresets } fr
 import type { HydraRepository, ReminderStateRecord } from './repository.types';
 import {
   containerPresetsTable,
-  dailyCheckinsTable,
   drinkLogsTable,
   reminderStateTable,
   userProfileTable,
@@ -33,6 +33,19 @@ function isUnit(value: string): value is UnitPreference {
 
 function isThemeMode(value: string): value is ThemeMode {
   return value === 'system' || value === 'light' || value === 'dark';
+}
+
+function isTankTheme(value: string): value is TankTheme {
+  return value === 'reef' || value === 'glacier' || value === 'zen';
+}
+
+function isSoundPack(value: string): value is SoundPack {
+  return (
+    value === 'crystal_stream' ||
+    value === 'glacier_ice' ||
+    value === 'raindrop' ||
+    value === 'quiet'
+  );
 }
 
 function isBeverageType(value: string): value is BeverageType {
@@ -52,10 +65,6 @@ function isLogSource(value: string): value is LogSource {
   return value === 'app' || value === 'widget' || value === 'notification' || value === 'health_sync';
 }
 
-function isEnergyLevel(value: string): value is EnergyLevel {
-  return value === 'low' || value === 'ok' || value === 'high';
-}
-
 function isPausedWindow(value: string | null): value is PacingWindowName | null {
   return value === null || value === 'morning' || value === 'afternoon' || value === 'evening';
 }
@@ -69,7 +78,8 @@ function isReminderReason(value: string | null): value is ReminderReason | null 
     value === 'window_target_met_wait_next' ||
     value === 'goal_met' ||
     value === 'cutoff_reached' ||
-    value === 'sleep_window'
+    value === 'sleep_window' ||
+    value === 'next_morning_wakeup'
   );
 }
 
@@ -85,7 +95,10 @@ function mapProfileRow(row: typeof userProfileTable.$inferSelect): UserProfile {
     streakFreezes: row.streakFreezes,
     isPro: row.isPro,
     onboardingCompleted: row.onboardingCompleted,
-    themeMode: isThemeMode(row.themeMode) ? row.themeMode : 'system',
+    themeMode: isThemeMode(row.themeMode) ? row.themeMode : 'dark',
+    tankTheme: isTankTheme(row.tankTheme) ? row.tankTheme : 'reef',
+    soundPack: isSoundPack(row.soundPack) ? row.soundPack : 'crystal_stream',
+    reducedMotion: Boolean(row.reducedMotion),
   };
 }
 
@@ -110,13 +123,6 @@ function mapPresetRow(row: typeof containerPresetsTable.$inferSelect): Container
     beverageType: isBeverageType(row.beverageType) ? row.beverageType : 'water',
     isPrimary: row.isPrimary,
     sortOrder: row.sortOrder,
-  };
-}
-
-function mapCheckinRow(row: typeof dailyCheckinsTable.$inferSelect): DailyCheckin {
-  return {
-    date: row.date,
-    energyLevel: isEnergyLevel(row.energyLevel) ? row.energyLevel : 'ok',
   };
 }
 
@@ -161,6 +167,9 @@ export function createDrizzleRepository(db: DrizzleSqliteDb): HydraRepository {
             isPro: values.isPro,
             onboardingCompleted: values.onboardingCompleted,
             themeMode: values.themeMode,
+            tankTheme: values.tankTheme,
+            soundPack: values.soundPack,
+            reducedMotion: values.reducedMotion,
           },
         });
       return values;
@@ -234,28 +243,6 @@ export function createDrizzleRepository(db: DrizzleSqliteDb): HydraRepository {
         .where(eq(drinkLogsTable.id, id));
     },
 
-    async listDailyCheckins(sinceDate?: string): Promise<DailyCheckin[]> {
-      const rows = sinceDate
-        ? await db
-            .select()
-            .from(dailyCheckinsTable)
-            .where(gte(dailyCheckinsTable.date, sinceDate))
-            .orderBy(asc(dailyCheckinsTable.date))
-        : await db.select().from(dailyCheckinsTable).orderBy(asc(dailyCheckinsTable.date));
-      return rows.map(mapCheckinRow);
-    },
-
-    async upsertDailyCheckin(checkin: DailyCheckin): Promise<DailyCheckin> {
-      await db
-        .insert(dailyCheckinsTable)
-        .values(checkin)
-        .onConflictDoUpdate({
-          target: dailyCheckinsTable.date,
-          set: { energyLevel: checkin.energyLevel },
-        });
-      return checkin;
-    },
-
     async getReminderState(): Promise<ReminderStateRecord> {
       const rows = await db.select().from(reminderStateTable).where(eq(reminderStateTable.id, 1));
       const existing = rows[0];
@@ -287,9 +274,70 @@ export function createDrizzleRepository(db: DrizzleSqliteDb): HydraRepository {
       return state;
     },
 
+    async replaceAllFromBackup(payload: HydraBackupPayloadV1): Promise<void> {
+      const profileValues = {
+        ...payload.profile,
+        id: 1,
+        onboardingCompleted: true,
+      };
+      const prevProfiles = await db.select().from(userProfileTable).where(eq(userProfileTable.id, 1));
+      const prevPresets = await db
+        .select()
+        .from(containerPresetsTable)
+        .orderBy(asc(containerPresetsTable.sortOrder));
+      const prevLogs = await db
+        .select()
+        .from(drinkLogsTable)
+        .orderBy(desc(drinkLogsTable.timestamp));
+      const prevReminders = await db
+        .select()
+        .from(reminderStateTable)
+        .where(eq(reminderStateTable.id, 1));
+
+      try {
+        await db.delete(drinkLogsTable);
+        await db.delete(containerPresetsTable);
+        await db.delete(reminderStateTable);
+        await db.delete(userProfileTable);
+
+        await db.insert(userProfileTable).values(profileValues);
+        const nextPresets =
+          payload.presets.length > 0
+            ? payload.presets
+            : createDefaultPresets(profileValues.primaryContainerMl);
+        for (let i = 0; i < nextPresets.length; i += 1) {
+          const preset = nextPresets[i];
+          if (!preset) continue;
+          await db.insert(containerPresetsTable).values({ ...preset, sortOrder: i });
+        }
+        for (const log of payload.drinkLogs) {
+          await db.insert(drinkLogsTable).values(log).onConflictDoNothing();
+        }
+        await db.insert(reminderStateTable).values({ id: 1, ...payload.reminderState });
+      } catch (err) {
+        // Best-effort rollback to previous state if any insert fails.
+        await db.delete(drinkLogsTable);
+        await db.delete(containerPresetsTable);
+        await db.delete(reminderStateTable);
+        await db.delete(userProfileTable);
+        if (prevProfiles[0]) {
+          await db.insert(userProfileTable).values(prevProfiles[0]).onConflictDoNothing();
+        }
+        for (const preset of prevPresets) {
+          await db.insert(containerPresetsTable).values(preset).onConflictDoNothing();
+        }
+        for (const log of prevLogs) {
+          await db.insert(drinkLogsTable).values(log).onConflictDoNothing();
+        }
+        if (prevReminders[0]) {
+          await db.insert(reminderStateTable).values(prevReminders[0]).onConflictDoNothing();
+        }
+        throw err;
+      }
+    },
+
     async clearAllData(): Promise<void> {
       await db.delete(drinkLogsTable);
-      await db.delete(dailyCheckinsTable);
       await db.delete(containerPresetsTable);
       await db.delete(reminderStateTable);
       await db.delete(userProfileTable);

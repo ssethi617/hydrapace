@@ -30,6 +30,7 @@ export interface AnimatedVesselPickerProps {
   unit: UnitPreference;
   selectedVolumeMl: number;
   onSelectVolumeMl: (ml: number) => void;
+  reducedMotion?: boolean;
 }
 
 type VesselKind = 'glass' | 'tumbler' | 'bottle' | 'jug';
@@ -102,12 +103,14 @@ function VesselCard({
   selected,
   fillsPerDay,
   unit,
+  reducedMotion,
   onPress,
 }: {
   option: VesselOption;
   selected: boolean;
   fillsPerDay: number;
   unit: UnitPreference;
+  reducedMotion: boolean;
   onPress: () => void;
 }) {
   const { colors } = useHydraTheme();
@@ -116,19 +119,27 @@ function VesselCard({
   const crestOpacity = useSharedValue(selected ? 1 : 0.35);
 
   useEffect(() => {
-    fillProgress.value = withSpring(selected ? 0.78 : 0.14, {
+    const targetFill = selected ? 0.78 : 0.14;
+    const targetCrest = selected ? 1 : 0.35;
+    if (reducedMotion) {
+      fillProgress.value = targetFill;
+      crestOpacity.value = targetCrest;
+      scaleValue.value = 1;
+      return;
+    }
+    fillProgress.value = withSpring(targetFill, {
       damping: 14,
       stiffness: 110,
       mass: 0.9,
     });
-    crestOpacity.value = withTiming(selected ? 1 : 0.35, { duration: 280 });
+    crestOpacity.value = withTiming(targetCrest, { duration: 280 });
     if (selected) {
       scaleValue.value = withSequence(
         withTiming(1.03, { duration: 120 }),
         withSpring(1, { damping: 12, stiffness: 180 })
       );
     }
-  }, [crestOpacity, fillProgress, scaleValue, selected]);
+  }, [crestOpacity, fillProgress, reducedMotion, scaleValue, selected]);
 
   const animatedCardStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scaleValue.value }],
@@ -395,6 +406,7 @@ export function AnimatedVesselPicker({
   unit,
   selectedVolumeMl,
   onSelectVolumeMl,
+  reducedMotion = false,
 }: AnimatedVesselPickerProps) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 }}>
@@ -407,6 +419,7 @@ export function AnimatedVesselPicker({
             selected={selectedVolumeMl === option.volumeMl}
             fillsPerDay={fillsPerDay}
             unit={unit}
+            reducedMotion={reducedMotion}
             onPress={() => {
               safeTriggerFeedback();
               onSelectVolumeMl(option.volumeMl);

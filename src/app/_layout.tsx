@@ -42,7 +42,12 @@ function NavigationGate() {
   const bootstrap = useHydraStore((s) => s.bootstrap);
   const queueDeepLinkPour = useHydraStore((s) => s.queueDeepLinkPour);
   const syncExternalWidgetLogs = useHydraStore((s) => s.syncExternalWidgetLogs);
+  const checkMidnightRolloverAndReschedule = useHydraStore(
+    (s) => s.checkMidnightRolloverAndReschedule
+  );
   const onboardingCompleted = useHydraStore((s) => s.profile.onboardingCompleted);
+
+  const [pendingHistoryNav, setPendingHistoryNav] = useState(false);
 
   const segmentList: readonly string[] = segments;
 
@@ -59,12 +64,24 @@ function NavigationGate() {
   }, [initialized, onboardingCompleted, router, segmentList]);
 
   useEffect(() => {
+    if (!pendingHistoryNav || !initialized || !onboardingCompleted) return;
+    setPendingHistoryNav(false);
+    router.replace('/(tabs)/history');
+  }, [initialized, onboardingCompleted, pendingHistoryNav, router]);
+
+  useEffect(() => {
     if (!linkingUrl) return;
     const action = parseHydraDeepLink(linkingUrl);
-    if (action) {
+    if (action?.type === 'log') {
       queueDeepLinkPour(action, linkingUrl);
       if (initialized && onboardingCompleted) {
         router.replace('/(tabs)');
+      }
+    } else if (action?.type === 'history') {
+      if (initialized && onboardingCompleted) {
+        router.replace('/(tabs)/history');
+      } else {
+        setPendingHistoryNav(true);
       }
     }
   }, [initialized, linkingUrl, onboardingCompleted, queueDeepLinkPour, router]);
@@ -72,9 +89,11 @@ function NavigationGate() {
   useEffect(() => {
     const unsubscribe = registerForegroundNotificationHandler((url) => {
       const action = parseHydraDeepLink(url);
-      if (action) {
+      if (action?.type === 'log') {
         queueDeepLinkPour(action, url);
         router.replace('/(tabs)');
+      } else if (action?.type === 'history') {
+        router.replace('/(tabs)/history');
       }
     });
 
@@ -82,8 +101,10 @@ function NavigationGate() {
       .then((url) => {
         if (!url) return;
         const action = parseHydraDeepLink(url);
-        if (action) {
+        if (action?.type === 'log') {
           queueDeepLinkPour(action, url);
+        } else if (action?.type === 'history') {
+          setPendingHistoryNav(true);
         }
       })
       .catch(() => {});
@@ -95,12 +116,43 @@ function NavigationGate() {
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         syncExternalWidgetLogs().catch(() => {});
+        checkMidnightRolloverAndReschedule().catch(() => {});
       }
     });
     return () => {
       subscription.remove();
     };
-  }, [syncExternalWidgetLogs]);
+  }, [checkMidnightRolloverAndReschedule, syncExternalWidgetLogs]);
+
+  useEffect(() => {
+    if (!initialized) return;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNextMidnight = () => {
+      const now = new Date();
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        0,
+        0
+      );
+      const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime() + 2000);
+      timerId = setTimeout(() => {
+        checkMidnightRolloverAndReschedule().catch(() => {});
+        scheduleNextMidnight();
+      }, delayMs);
+    };
+
+    scheduleNextMidnight();
+    return () => {
+      if (timerId) {
+        clearTimeout(timerId);
+      }
+    };
+  }, [checkMidnightRolloverAndReschedule, initialized]);
 
   if (!initialized && bootstrapError) {
     return (

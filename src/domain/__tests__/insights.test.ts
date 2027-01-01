@@ -2,17 +2,14 @@ import { createDrinkLogRecord } from '@/domain/beverage';
 import {
   buildDailySummaries,
   computeBeverageBreakdown,
-  computeEnergyHydrationCorrelation,
   filterLogsForDate,
   toLocalDateKey,
 } from '@/domain/insights';
 
 describe('insights domain', () => {
-  it('builds chronological daily summaries, filters by date, and computes correlations', () => {
+  it('builds chronological daily summaries, filters by date, and computes beverage breakdown', () => {
     const endDate = new Date(2026, 11, 27, 12, 0);
     const todayKey = toLocalDateKey(endDate);
-    const yesterday = new Date(2026, 11, 26, 12, 0);
-    const yesterdayKey = toLocalDateKey(yesterday);
 
     const logs = [
       createDrinkLogRecord({
@@ -42,10 +39,6 @@ describe('insights domain', () => {
 
     const summaries = buildDailySummaries({
       logs,
-      checkins: [
-        { date: todayKey, energyLevel: 'high' },
-        { date: yesterdayKey, energyLevel: 'low' },
-      ],
       dailyGoalMl: 2000,
       endDate,
       daysCount: 3,
@@ -53,14 +46,8 @@ describe('insights domain', () => {
 
     expect(summaries).toHaveLength(3);
     expect(summaries[2]?.met).toBe(true);
-    expect(summaries[2]?.energyLevel).toBe('high');
     expect(summaries[1]?.effectiveVolumeMl).toBe(425);
     expect(summaries[0]?.logCount).toBe(0);
-
-    const correlation = computeEnergyHydrationCorrelation(summaries);
-    expect(correlation.find((r) => r.energyLevel === 'high')?.averageCompletionPct).toBe(100);
-    expect(correlation.find((r) => r.energyLevel === 'ok')?.daysCount).toBe(0);
-    expect(correlation.find((r) => r.energyLevel === 'low')?.averageVolumeMl).toBe(425);
 
     const mix = computeBeverageBreakdown(logs);
     expect(mix[0]?.beverageType).toBe('water');

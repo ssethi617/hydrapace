@@ -10,3 +10,4 @@ export * from './aquarium';
 export * from './timeline';
 export * from './notificationsCopy';
 export * from './deeplink';
+export * from './backup';

@@ -14,3 +14,7 @@ export async function syncNativeWidgetSnapshot(_snapshot: WidgetSnapshot): Promi
 export async function consumePendingWidgetLogs(): Promise<PendingWidgetLog[]> {
   return [];
 }
+
+export async function requestPinAndroidWidget(): Promise<boolean> {
+  return false;
+}

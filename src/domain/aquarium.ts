@@ -2,10 +2,13 @@ import type {
   AquariumCreatureSpec,
   AquariumFishTier,
   AquariumNextUnlock,
+  AquariumSpecies,
   AquariumState,
   AquariumStateInput,
   BeverageType,
   BeverageVisualEffect,
+  SoundPack,
+  TankTheme,
   TiltSloshInput,
   TiltSloshOutput,
 } from './types';
@@ -22,9 +25,21 @@ export const STREAK_UNLOCK_MILESTONES: ReadonlyArray<{
   { days: 30, tier: 'golden_koi', species: 'golden_koi', label: 'Golden Koi' },
 ] as const;
 
+export const DAILY_FEATURED_POOL = [
+  { species: 'cyan_gold_koi', label: 'Cyan-Gold Koi' },
+  { species: 'coral_betta', label: 'Coral Betta' },
+  { species: 'celestial_angelfish', label: 'Celestial Angelfish' },
+  { species: 'sapphire_discus', label: 'Sapphire Discus' },
+  { species: 'lantern_seahorse', label: 'Lantern Seahorse' },
+  { species: 'emerald_manta', label: 'Emerald Manta' },
+] as const satisfies ReadonlyArray<{ species: AquariumSpecies; label: string }>;
+
 export const SLOSH_TILT_THRESHOLD_DEG = 15;
 export const SLOSH_SPEED_THRESHOLD_DEG_PER_SEC = 22;
+export const SHAKE_ACCEL_G_THRESHOLD = 1.35;
 export const SLOSH_COOLDOWN_MS = 1200;
+
+const MS_PER_UTC_DAY = 86_400_000;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -32,6 +47,47 @@ function clamp(value: number, min: number, max: number): number {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+export function getDefaultSoundPackForTheme(theme: TankTheme): SoundPack {
+  switch (theme) {
+    case 'reef':
+      return 'crystal_stream';
+    case 'glacier':
+      return 'glacier_ice';
+    case 'zen':
+      return 'raindrop';
+  }
+}
+
+export function pickDailyFeaturedSpecies(dateKey: string): {
+  species: AquariumSpecies;
+  label: string;
+} {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateKey.trim());
+  if (!match) {
+    return DAILY_FEATURED_POOL[0];
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utcDayIndex = Math.floor(Date.UTC(year, month - 1, day) / MS_PER_UTC_DAY);
+  const poolSize = DAILY_FEATURED_POOL.length;
+  const idx = ((utcDayIndex % poolSize) + poolSize) % poolSize;
+  switch (idx) {
+    case 0:
+      return DAILY_FEATURED_POOL[0];
+    case 1:
+      return DAILY_FEATURED_POOL[1];
+    case 2:
+      return DAILY_FEATURED_POOL[2];
+    case 3:
+      return DAILY_FEATURED_POOL[3];
+    case 4:
+      return DAILY_FEATURED_POOL[4];
+    default:
+      return DAILY_FEATURED_POOL[5];
+  }
 }
 
 export function resolveFishTier(currentStreak: number): AquariumFishTier {
@@ -42,34 +98,58 @@ export function resolveFishTier(currentStreak: number): AquariumFishTier {
   return 'base';
 }
 
-export function buildAquariumCreatures(currentStreak: number): AquariumCreatureSpec[] {
+export function buildAquariumCreatures(
+  currentStreak: number,
+  dateKey?: string
+): AquariumCreatureSpec[] {
+  const featured: { species: AquariumSpecies; label: string } =
+    dateKey !== undefined ? pickDailyFeaturedSpecies(dateKey) : DAILY_FEATURED_POOL[0];
+
   const creatures: AquariumCreatureSpec[] = [
     {
-      id: 'koi-cyan-gold',
-      species: 'cyan_gold_koi',
-      label: 'Cyan-Gold Koi',
+      id: `featured-${featured.species}`,
+      species: featured.species,
+      label: featured.label,
       unlockStreakDay: 0,
-      depthBand: [0.22, 0.72],
+      depthBand: [0.34, 0.64],
       baseSpeed: 0.75,
-      scale: 1.0,
+      scale: 1.04,
+      depthLayer: 'foreground',
+      laneYRatio: 0.48,
+      waveAmplitudePx: 14,
+      wavePeriodMs: 4200,
+      phaseOffsetRad: 0,
+      depthOpacity: 1,
     },
     {
       id: 'tetra-1',
       species: 'neon_tetra',
       label: 'Neon Tetra',
       unlockStreakDay: 0,
-      depthBand: [0.28, 0.82],
+      depthBand: [0.22, 0.48],
       baseSpeed: 1.05,
-      scale: 0.85,
+      scale: 0.88,
+      depthLayer: 'midground',
+      laneYRatio: 0.34,
+      waveAmplitudePx: 11,
+      wavePeriodMs: 3600,
+      phaseOffsetRad: 1.2,
+      depthOpacity: 0.86,
     },
     {
       id: 'tetra-2',
       species: 'neon_tetra',
       label: 'Neon Tetra',
       unlockStreakDay: 0,
-      depthBand: [0.38, 0.88],
+      depthBand: [0.5, 0.8],
       baseSpeed: 0.95,
-      scale: 0.78,
+      scale: 0.74,
+      depthLayer: 'background',
+      laneYRatio: 0.64,
+      waveAmplitudePx: 9,
+      wavePeriodMs: 4800,
+      phaseOffsetRad: 2.5,
+      depthOpacity: 0.56,
     },
   ];
 
@@ -80,18 +160,30 @@ export function buildAquariumCreatures(currentStreak: number): AquariumCreatureS
         species: 'neon_tetra',
         label: 'Neon Tetra',
         unlockStreakDay: 3,
-        depthBand: [0.18, 0.65],
+        depthBand: [0.16, 0.38],
         baseSpeed: 1.15,
-        scale: 0.72,
+        scale: 0.68,
+        depthLayer: 'background',
+        laneYRatio: 0.25,
+        waveAmplitudePx: 10,
+        wavePeriodMs: 3900,
+        phaseOffsetRad: 0.8,
+        depthOpacity: 0.56,
       },
       {
         id: 'tetra-4',
         species: 'neon_tetra',
         label: 'Neon Tetra',
         unlockStreakDay: 3,
-        depthBand: [0.44, 0.86],
+        depthBand: [0.58, 0.86],
         baseSpeed: 1.0,
-        scale: 0.8,
+        scale: 0.84,
+        depthLayer: 'midground',
+        laneYRatio: 0.74,
+        waveAmplitudePx: 12,
+        wavePeriodMs: 4100,
+        phaseOffsetRad: 3.1,
+        depthOpacity: 0.86,
       }
     );
   }
@@ -102,9 +194,15 @@ export function buildAquariumCreatures(currentStreak: number): AquariumCreatureS
       species: 'glass_catfish',
       label: 'Glass Catfish',
       unlockStreakDay: 7,
-      depthBand: [0.48, 0.9],
+      depthBand: [0.68, 0.92],
       baseSpeed: 0.68,
       scale: 0.96,
+      depthLayer: 'midground',
+      laneYRatio: 0.83,
+      waveAmplitudePx: 8,
+      wavePeriodMs: 5200,
+      phaseOffsetRad: 1.9,
+      depthOpacity: 0.86,
     });
   }
 
@@ -114,9 +212,15 @@ export function buildAquariumCreatures(currentStreak: number): AquariumCreatureS
       species: 'moon_jellyfish',
       label: 'Moon Jellyfish',
       unlockStreakDay: 14,
-      depthBand: [0.16, 0.68],
+      depthBand: [0.12, 0.36],
       baseSpeed: 0.42,
-      scale: 0.92,
+      scale: 0.79,
+      depthLayer: 'background',
+      laneYRatio: 0.18,
+      waveAmplitudePx: 20,
+      wavePeriodMs: 6600,
+      phaseOffsetRad: 4.2,
+      depthOpacity: 0.56,
     });
   }
 
@@ -126,9 +230,15 @@ export function buildAquariumCreatures(currentStreak: number): AquariumCreatureS
       species: 'golden_koi',
       label: 'Golden Koi',
       unlockStreakDay: 30,
-      depthBand: [0.18, 0.62],
+      depthBand: [0.42, 0.72],
       baseSpeed: 0.82,
-      scale: 1.08,
+      scale: 1.12,
+      depthLayer: 'foreground',
+      laneYRatio: 0.56,
+      waveAmplitudePx: 16,
+      wavePeriodMs: 4600,
+      phaseOffsetRad: 2.1,
+      depthOpacity: 1,
     });
   }
 
@@ -169,12 +279,15 @@ export function evaluateAquariumState(input: AquariumStateInput): AquariumState 
   const fishSpeedMultiplier = isSleepMode ? 0.32 : isShadowed ? 0.55 : round2(0.65 + rawRatio * 0.55);
   const depthBias = isSleepMode ? 0.85 : isShadowed ? 0.78 : round2(0.75 - rawRatio * 0.35);
 
+  const featured =
+    input.dateKey !== undefined ? pickDailyFeaturedSpecies(input.dateKey) : DAILY_FEATURED_POOL[0];
+
   return {
     waterLevelRatio,
     percentComplete: Math.min(100, Math.round(rawRatio * 100)),
     swimBounds: { minYRatio, maxYRatio },
     activityEnergy,
-    creatures: buildAquariumCreatures(safeStreak),
+    creatures: buildAquariumCreatures(safeStreak, input.dateKey),
     fishTier: resolveFishTier(safeStreak),
     nextUnlock: getNextStreakUnlock(safeStreak),
     isShadowed,
@@ -184,6 +297,8 @@ export function evaluateAquariumState(input: AquariumStateInput): AquariumState 
     lightBeamOpacity,
     fishSpeedMultiplier,
     depthBias,
+    dailyFeaturedSpecies: featured.species,
+    dailyFeaturedLabel: featured.label,
   };
 }
 
@@ -214,13 +329,26 @@ export function computeTiltSloshPhysics(input: TiltSloshInput): TiltSloshOutput 
     currentDirection = tiltDegClamped > 0 ? -1 : 1;
   }
 
-  const shouldTriggerSloshSound =
+  const shakeAccelG =
+    typeof input.shakeAccelG === 'number' && Number.isFinite(input.shakeAccelG)
+      ? Math.max(0, input.shakeAccelG)
+      : 0;
+  const cooldownElapsed = input.nowMs - input.lastSloshAtMs >= SLOSH_COOLDOWN_MS;
+  const tiltTriggered =
     Math.abs(tiltDegClamped) >= SLOSH_TILT_THRESHOLD_DEG &&
-    Math.abs(input.angularSpeedDegPerSec) >= SLOSH_SPEED_THRESHOLD_DEG_PER_SEC &&
-    input.nowMs - input.lastSloshAtMs >= SLOSH_COOLDOWN_MS;
+    Math.abs(input.angularSpeedDegPerSec) >= SLOSH_SPEED_THRESHOLD_DEG_PER_SEC;
+  const shakeTriggered = shakeAccelG >= SHAKE_ACCEL_G_THRESHOLD;
+  const shouldTriggerSloshSound = cooldownElapsed && (tiltTriggered || shakeTriggered);
+
+  const tiltIntensity = tiltTriggered
+    ? clamp((Math.abs(tiltDegClamped) - SLOSH_TILT_THRESHOLD_DEG) / 20, 0.25, 1)
+    : 0;
+  const shakeIntensity = shakeTriggered
+    ? clamp((shakeAccelG - SHAKE_ACCEL_G_THRESHOLD) / 1.4 + 0.35, 0.35, 1)
+    : 0;
 
   const sloshIntensity = shouldTriggerSloshSound
-    ? round2(clamp((Math.abs(tiltDegClamped) - SLOSH_TILT_THRESHOLD_DEG) / 20, 0.25, 1))
+    ? round2(Math.max(tiltIntensity, shakeIntensity))
     : 0;
 
   return {

@@ -33,7 +33,7 @@ export default function DeepLinkLogScreen() {
 
     const rawUrl = `hydrapace://log${pairs.length > 0 ? `?${pairs.join('&')}` : ''}`;
     const action = parseHydraDeepLink(rawUrl);
-    if (action) {
+    if (action?.type === 'log') {
       queueDeepLinkPour(action, rawUrl);
     }
     router.replace('/(tabs)');

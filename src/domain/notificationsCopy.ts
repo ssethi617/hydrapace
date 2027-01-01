@@ -1,5 +1,5 @@
 import { parseTimeToMinutes } from './pacing';
-import type { NotificationCopyInput, NotificationCopyResult } from './types';
+import type { NotificationCopyInput, NotificationCopyResult, UnitPreference } from './types';
 import { formatClockTime, formatVolumeCompact } from './units';
 
 function formatCompactCutoff(hhmm: string): string {
@@ -40,4 +40,21 @@ export function buildAquariumNotificationCopy(input: NotificationCopyInput): Not
         body: `Pour ${primaryLabel} to keep your aquarium thriving before ${cutoffLabel} 🐠`,
       };
   }
+}
+
+export function buildEndOfDaySummaryCopy(params: {
+  consumedEffectiveMl: number;
+  totalGoalMl: number;
+  unit: UnitPreference;
+  streakDays: number;
+}): NotificationCopyResult {
+  const consumedLabel = formatVolumeCompact(Math.max(0, params.consumedEffectiveMl), params.unit);
+  const goalLabel = formatVolumeCompact(Math.max(100, params.totalGoalMl), params.unit);
+  const metGoal = params.consumedEffectiveMl >= params.totalGoalMl;
+  const streakNote = params.streakDays > 0 ? ` · ${params.streakDays}-day streak` : '';
+
+  return {
+    title: metGoal ? 'Evening Reef Recap ✨' : 'Daily Hydration Summary',
+    body: `Today: ${consumedLabel} / ${goalLabel}${streakNote}. Tap to review your pacing in History.`,
+  };
 }

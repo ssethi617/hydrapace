@@ -1,22 +1,29 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ArrowLeft, ArrowRight, Droplets } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, Droplets, RotateCcw } from 'lucide-react-native';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
 import {
   AnimatedVesselPicker,
+  DynamicGoalsCard,
   PermissionsIllustCards,
   SleepWakeArcSlider,
+  TankThemePicker,
   WeightRulerSlider,
+  WidgetSetupCard,
 } from '@/components/onboarding';
-import { calculateBaselineGoalMl, type UnitPreference } from '@/domain';
+import { calculateBaselineGoalMl, type TankTheme, type UnitPreference } from '@/domain';
+import { parseAndValidateHydraBackup } from '@/domain/backup';
+import { pickHydraBackupFile } from '@/native/backup';
 import { useHydraStore } from '@/store/useHydraStore';
-import { FONT_FAMILY, TABULAR_NUMS, useHydraTheme } from '@/theme';
+import { FONT_FAMILY, TABULAR_NUMS, useHydraTheme, useReducedMotion } from '@/theme';
+
+const TOTAL_STEPS = 6;
 
 const STEP_TITLES: readonly { heading: string; subtitle: string }[] = [
   {
@@ -35,9 +42,19 @@ const STEP_TITLES: readonly { heading: string; subtitle: string }[] = [
       'This exact vessel powers your 1-tap Home CTA, lock-screen actions, and Home Widget quick log.',
   },
   {
-    heading: 'Reliable nudges & health sync.',
+    heading: 'Style your living aquarium.',
     subtitle:
-      'Interactive notifications let you log without opening the app — and automatically back off if ignored twice.',
+      'Choose a calming visual theme with paired sound effects, and decide whether weather and workouts adjust your target.',
+  },
+  {
+    heading: 'Reliable nudges & sync.',
+    subtitle:
+      'Grant only what helps you — every permission has a clear role and can be changed anytime in Settings.',
+  },
+  {
+    heading: 'Add your Home Screen widget.',
+    subtitle:
+      'Optional 1-tap logging right from your home screen without opening the app. Skip anytime if you prefer.',
   },
 ] as const;
 
@@ -46,11 +63,21 @@ export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
+  const profileReducedMotion = useHydraStore((s) => s.profile.reducedMotion);
+  const { reducedMotion } = useReducedMotion(profileReducedMotion);
+
   const completeOnboarding = useHydraStore((s) => s.completeOnboarding);
-  const requestPermissions = useHydraStore((s) => s.requestOnboardingPermissions);
+  const restoreFromBackupPayload = useHydraStore((s) => s.restoreFromBackupPayload);
+  const requestNotificationPermission = useHydraStore((s) => s.requestNotificationPermission);
+  const requestHealthPermission = useHydraStore((s) => s.requestHealthPermission);
+  const requestLocationPermission = useHydraStore((s) => s.requestLocationPermission);
+  const refreshAlarmDiagnostics = useHydraStore((s) => s.refreshAlarmDiagnostics);
   const alarmDiagnostics = useHydraStore((s) => s.alarmDiagnostics);
-  const fixExactAlarmSetting = useHydraStore((s) => s.fixExactAlarmSetting);
-  const fixBatteryOptimization = useHydraStore((s) => s.fixBatteryOptimization);
+  const locationGranted = useHydraStore((s) => s.locationGranted);
+  const healthGranted = useHydraStore((s) => s.healthGranted);
+  const grantExactAlarmPermission = useHydraStore((s) => s.grantExactAlarmPermission);
+  const grantBatteryPermission = useHydraStore((s) => s.grantBatteryPermission);
+  const requestPinWidget = useHydraStore((s) => s.requestPinWidget);
 
   const [step, setStep] = useState(0);
   const [unit, setUnit] = useState<UnitPreference>('ml');
@@ -58,10 +85,14 @@ export default function OnboardingScreen() {
   const [wakeTime, setWakeTime] = useState('07:00');
   const [bedtime, setBedtime] = useState('23:00');
   const [primaryContainerMl, setPrimaryContainerMl] = useState(750);
-  const [notifGranted, setNotifGranted] = useState(false);
-  const [healthGranted, setHealthGranted] = useState(false);
+  const [tankTheme, setTankTheme] = useState<TankTheme>('reef');
+  const [dynamicGoalsEnabled, setDynamicGoalsEnabled] = useState(false);
+  const [notifGrantedLocal, setNotifGrantedLocal] = useState(false);
+  const [restoreStatus, setRestoreStatus] = useState<{ kind: 'error' | 'info'; message: string } | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
   const [isFinishing, setIsFinishing] = useState(false);
 
+  const notifGranted = Boolean(alarmDiagnostics?.notificationsAllowed) || notifGrantedLocal;
   const baseGoalMl = calculateBaselineGoalMl(weightKg);
   const activeCopy = STEP_TITLES[step] ?? STEP_TITLES[0]!;
 
@@ -69,10 +100,48 @@ export default function OnboardingScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [step]);
 
-  const handleRequestPerms = async () => {
-    const res = await requestPermissions();
-    setNotifGranted(res.notifications);
-    setHealthGranted(res.health);
+  useEffect(() => {
+    if (step !== 4) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshAlarmDiagnostics().catch(() => {});
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [refreshAlarmDiagnostics, step]);
+
+  const handleRestoreBackup = async () => {
+    if (isRestoring) return;
+    setIsRestoring(true);
+    setRestoreStatus(null);
+    try {
+      const picked = await pickHydraBackupFile();
+      if (!picked.ok) {
+        if (!picked.cancelled) {
+          setRestoreStatus({
+            kind: 'error',
+            message: picked.error ?? 'Could not open backup file.',
+          });
+        }
+        return;
+      }
+      const parsed = parseAndValidateHydraBackup(picked.content);
+      if (!parsed.ok) {
+        setRestoreStatus({ kind: 'error', message: parsed.error });
+        return;
+      }
+      await restoreFromBackupPayload(parsed.payload);
+      router.replace('/(tabs)');
+    } catch (err) {
+      setRestoreStatus({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Unable to restore backup.',
+      });
+    } finally {
+      setIsRestoring(false);
+    }
   };
 
   const handleFinish = async () => {
@@ -85,6 +154,8 @@ export default function OnboardingScreen() {
         wakeTime,
         bedtime,
         primaryContainerMl,
+        tankTheme,
+        dynamicGoalsEnabled,
       });
       router.replace('/(tabs)');
     } finally {
@@ -92,7 +163,8 @@ export default function OnboardingScreen() {
     }
   };
 
-  const primaryLabel = step === 3 ? 'Start Hydrating' : 'Continue';
+  const isLastStep = step === TOTAL_STEPS - 1;
+  const primaryLabel = isLastStep ? 'Start Hydrating' : 'Continue';
 
   return (
     <LinearGradient
@@ -124,7 +196,6 @@ export default function OnboardingScreen() {
           <Circle cx={340} cy={90} r={190} fill="url(#orbGlowTop)" />
           <Circle cx={75} cy={790} r={220} fill="url(#orbGlowCyan)" />
           <Circle cx={340} cy={740} r={200} fill="url(#orbGlowTeal)" />
-          {/* Ambient drifting water bubbles */}
           <Circle cx={48} cy={690} r={4.5} fill="#67E8F9" fillOpacity={0.18} />
           <Circle cx={92} cy={642} r={2.8} fill="#A5F3FC" fillOpacity={0.15} />
           <Circle cx={352} cy={650} r={5.5} fill="#5EEAD4" fillOpacity={0.16} />
@@ -134,7 +205,7 @@ export default function OnboardingScreen() {
       </View>
 
       <View style={{ flex: 1, paddingTop: Math.max(12, insets.top + 8) }}>
-        {/* Header & sleek 4-segment cyan progress bar */}
+        {/* Header & sleek 6-segment cyan progress bar */}
         <View style={{ paddingHorizontal: 22 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
@@ -157,6 +228,7 @@ export default function OnboardingScreen() {
                 <Droplets size={19} color={colors.aquariumCrest} strokeWidth={2.4} />
               </View>
               <Text
+                maxFontSizeMultiplier={1.3}
                 style={{
                   fontFamily: FONT_FAMILY.extrabold,
                   fontSize: 18,
@@ -179,6 +251,7 @@ export default function OnboardingScreen() {
               }}
             >
               <Text
+                maxFontSizeMultiplier={1.25}
                 style={{
                   fontFamily: FONT_FAMILY.semibold,
                   fontSize: 11.5,
@@ -186,13 +259,13 @@ export default function OnboardingScreen() {
                   ...TABULAR_NUMS,
                 }}
               >
-                Step {step + 1} of 4 · No account
+                Step {step + 1} of {TOTAL_STEPS} · No account
               </Text>
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 7, marginTop: 16, marginBottom: 16 }}>
-            {[0, 1, 2, 3].map((idx) => {
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: 16, marginBottom: 16 }}>
+            {Array.from({ length: TOTAL_STEPS }, (_, idx) => {
               const filled = idx <= step;
               const current = idx === step;
               return (
@@ -225,9 +298,14 @@ export default function OnboardingScreen() {
             gap: 16,
           }}
         >
-          <Animated.View key={step} entering={FadeIn.duration(240)} style={{ gap: 16 }}>
+          <Animated.View
+            key={step}
+            entering={reducedMotion ? undefined : FadeIn.duration(240)}
+            style={{ gap: 16 }}
+          >
             <View style={{ gap: 6 }}>
               <Text
+                maxFontSizeMultiplier={1.3}
                 style={{
                   fontFamily: FONT_FAMILY.extrabold,
                   fontSize: 27,
@@ -239,6 +317,7 @@ export default function OnboardingScreen() {
                 {activeCopy.heading}
               </Text>
               <Text
+                maxFontSizeMultiplier={1.3}
                 style={{
                   fontFamily: FONT_FAMILY.medium,
                   fontSize: 13.5,
@@ -284,6 +363,7 @@ export default function OnboardingScreen() {
                         }}
                       >
                         <Text
+                          maxFontSizeMultiplier={1.25}
                           style={{
                             fontFamily: FONT_FAMILY.bold,
                             fontSize: 13.5,
@@ -302,6 +382,54 @@ export default function OnboardingScreen() {
                   weightKg={weightKg}
                   onChangeWeightKg={setWeightKg}
                 />
+
+                {/* Subtle restore existing backup link */}
+                <View style={{ alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Restore existing backup (.json)"
+                    disabled={isRestoring}
+                    onPress={() => {
+                      handleRestoreBackup().catch(() => {});
+                    }}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      paddingHorizontal: 14,
+                      paddingVertical: 10,
+                      borderRadius: 999,
+                      opacity: isRestoring ? 0.6 : pressed ? 0.75 : 1,
+                    })}
+                  >
+                    <RotateCcw size={14} color={colors.aquariumCrest} />
+                    <Text
+                      maxFontSizeMultiplier={1.3}
+                      style={{
+                        fontFamily: FONT_FAMILY.semibold,
+                        fontSize: 12.5,
+                        color: colors.aquariumCrest,
+                      }}
+                    >
+                      {isRestoring ? 'Opening backup...' : 'Restore existing backup (.json)'}
+                    </Text>
+                  </Pressable>
+
+                  {restoreStatus && (
+                    <Text
+                      maxFontSizeMultiplier={1.3}
+                      style={{
+                        fontFamily: FONT_FAMILY.medium,
+                        fontSize: 12,
+                        color: restoreStatus.kind === 'error' ? '#FCA5A5' : '#5EEAD4',
+                        textAlign: 'center',
+                        paddingHorizontal: 12,
+                      }}
+                    >
+                      {restoreStatus.message}
+                    </Text>
+                  )}
+                </View>
               </View>
             )}
 
@@ -322,25 +450,62 @@ export default function OnboardingScreen() {
                 unit={unit}
                 selectedVolumeMl={primaryContainerMl}
                 onSelectVolumeMl={setPrimaryContainerMl}
+                reducedMotion={reducedMotion}
               />
             )}
 
             {step === 3 && (
+              <View style={{ gap: 14 }}>
+                <TankThemePicker
+                  selectedTheme={tankTheme}
+                  onSelectTheme={setTankTheme}
+                />
+                <DynamicGoalsCard
+                  enabled={dynamicGoalsEnabled}
+                  onToggle={setDynamicGoalsEnabled}
+                  baseGoalMl={baseGoalMl}
+                  unit={unit}
+                />
+              </View>
+            )}
+
+            {step === 4 && (
               <PermissionsIllustCards
                 primaryContainerMl={primaryContainerMl}
                 unit={unit}
                 notifGranted={notifGranted}
+                locationGranted={locationGranted}
                 healthGranted={healthGranted}
-                onRequestPermissions={() => {
-                  handleRequestPerms().catch(() => {});
-                }}
                 alarmDiagnostics={alarmDiagnostics}
-                onFixExactAlarm={() => {
-                  fixExactAlarmSetting().catch(() => {});
+                onRequestNotifications={() => {
+                  requestNotificationPermission()
+                    .then((granted) => {
+                      if (granted) setNotifGrantedLocal(true);
+                    })
+                    .catch(() => {});
                 }}
-                onFixBattery={() => {
-                  fixBatteryOptimization().catch(() => {});
+                onGrantExactAlarm={() => {
+                  grantExactAlarmPermission().catch(() => {});
                 }}
+                onGrantBattery={() => {
+                  grantBatteryPermission().catch(() => {});
+                }}
+                onRequestLocation={() => {
+                  requestLocationPermission().catch(() => {});
+                }}
+                onRequestHealth={() => {
+                  requestHealthPermission().catch(() => {});
+                }}
+              />
+            )}
+
+            {step === 5 && (
+              <WidgetSetupCard
+                primaryContainerMl={primaryContainerMl}
+                unit={unit}
+                baseGoalMl={baseGoalMl}
+                tankTheme={tankTheme}
+                onPinWidget={requestPinWidget}
               />
             )}
           </Animated.View>
@@ -383,8 +548,8 @@ export default function OnboardingScreen() {
             accessibilityLabel={primaryLabel}
             disabled={isFinishing}
             onPress={() => {
-              if (step < 3) {
-                setStep((s) => s + 1);
+              if (!isLastStep) {
+                setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
               } else {
                 handleFinish().catch(() => {});
               }
@@ -407,7 +572,10 @@ export default function OnboardingScreen() {
               shadowRadius: 16,
             })}
           >
-            <Text style={{ fontFamily: FONT_FAMILY.extrabold, fontSize: 15.5, color: '#03131E' }}>
+            <Text
+              maxFontSizeMultiplier={1.3}
+              style={{ fontFamily: FONT_FAMILY.extrabold, fontSize: 15.5, color: '#03131E' }}
+            >
               {primaryLabel}
             </Text>
             <ArrowRight size={18} color="#03131E" strokeWidth={2.6} />

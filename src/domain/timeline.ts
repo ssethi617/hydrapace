@@ -53,6 +53,11 @@ export function buildTimelineLayout(input: TimelineLayoutInput): TimelineLayout 
     minutesOfDay: win.startMinutes,
     xRatio: win.name === 'morning' ? 0 : win.name === 'afternoon' ? 0.4 : 0.8,
     isCutoff: false,
+    targetMl: win.targetMl,
+    consumedMl: win.consumedMl,
+    remainingMl: win.deficitMl,
+    status: win.status,
+    isActive: win.status === 'active',
   }));
 
   milestones.push({
@@ -80,7 +85,8 @@ export function buildTimelineLayout(input: TimelineLayoutInput): TimelineLayout 
     let displayX = xRatio;
     if (prev && Math.abs(xRatio - prev.xRatio) < 0.065) {
       clusterIndex += 1;
-      displayX = Math.round(clamp(prev.xRatio + 0.068, 0.03, 0.97) * 1000) / 1000;
+      const offset = prev.xRatio >= 0.9 ? -0.068 : 0.068;
+      displayX = Math.round(clamp(prev.xRatio + offset, 0.03, 0.97) * 1000) / 1000;
     } else {
       clusterIndex = 0;
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Include SQLite database directory (hydrapace.db, -wal, -shm) and widget snapshot prefs.
+         When explicit <include> rules are present, all other paths (cache/, no_backup/, etc.) are excluded automatically. -->
+    <include domain="file" path="SQLite/" />
+    <include domain="sharedpref" path="hydrapace_widget_prefs.xml" />
+</full-backup-content>

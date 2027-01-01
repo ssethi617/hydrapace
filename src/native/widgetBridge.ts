@@ -10,6 +10,7 @@ export interface PendingWidgetLog {
 interface HydraPaceWidgetBridgeNative {
   syncSnapshot?: (snapshotJson: string) => Promise<void> | void;
   consumePendingLogs?: () => Promise<unknown> | unknown;
+  requestPinWidget?: () => Promise<boolean> | boolean;
 }
 
 const BEVERAGE_TYPE_SET: ReadonlySet<string> = new Set(BEVERAGE_TYPES);
@@ -101,5 +102,18 @@ export async function consumePendingWidgetLogs(): Promise<PendingWidgetLog[]> {
     return valid;
   } catch {
     return [];
+  }
+}
+
+export async function requestPinAndroidWidget(): Promise<boolean> {
+  const bridge = getWidgetBridge();
+  if (!bridge || typeof bridge.requestPinWidget !== 'function') {
+    return false;
+  }
+  try {
+    const result = await bridge.requestPinWidget();
+    return result === true;
+  } catch {
+    return false;
   }
 }

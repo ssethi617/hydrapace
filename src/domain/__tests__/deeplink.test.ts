@@ -44,6 +44,18 @@ describe('parseHydraDeepLink', () => {
     });
   });
 
+  it('parses history deep links across custom and Expo/web schemes', () => {
+    expect(parseHydraDeepLink('hydrapace://history')).toEqual({ type: 'history' });
+    expect(parseHydraDeepLink('hydrapace://history/')).toEqual({ type: 'history' });
+    expect(parseHydraDeepLink('hydrapace://history/2027-01-01?tab=week#top')).toEqual({
+      type: 'history',
+    });
+    expect(parseHydraDeepLink('exp://127.0.0.1:8081/--/history')).toEqual({ type: 'history' });
+    expect(parseHydraDeepLink('exps://app.example.com/history')).toEqual({ type: 'history' });
+    expect(parseHydraDeepLink('http://localhost:8081/history')).toEqual({ type: 'history' });
+    expect(parseHydraDeepLink('https://app.example.com/history/')).toEqual({ type: 'history' });
+  });
+
   it('rejects empty or non-log URLs', () => {
     expect(parseHydraDeepLink('')).toBeNull();
     expect(parseHydraDeepLink('hydrapace://settings')).toBeNull();

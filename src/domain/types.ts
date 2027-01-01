@@ -2,6 +2,12 @@ export type UnitPreference = 'ml' | 'oz';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type TankTheme = 'reef' | 'glacier' | 'zen';
+
+export type SoundPack = 'crystal_stream' | 'glacier_ice' | 'raindrop' | 'quiet';
+
+export type AquariumDepthLayer = 'background' | 'midground' | 'foreground';
+
 export type BeverageType =
   | 'water'
   | 'electrolytes'
@@ -13,8 +19,6 @@ export type BeverageType =
   | 'alcohol';
 
 export type LogSource = 'app' | 'widget' | 'notification' | 'health_sync';
-
-export type EnergyLevel = 'low' | 'ok' | 'high';
 
 export type PacingWindowName = 'morning' | 'afternoon' | 'evening';
 
@@ -65,11 +69,9 @@ export interface UserProfile {
   isPro: boolean;
   onboardingCompleted: boolean;
   themeMode: ThemeMode;
-}
-
-export interface DailyCheckin {
-  date: string;
-  energyLevel: EnergyLevel;
+  tankTheme: TankTheme;
+  soundPack: SoundPack;
+  reducedMotion: boolean;
 }
 
 export interface BackoffState {
@@ -142,7 +144,8 @@ export type ReminderReason =
   | 'window_target_met_wait_next'
   | 'goal_met'
   | 'cutoff_reached'
-  | 'sleep_window';
+  | 'sleep_window'
+  | 'next_morning_wakeup';
 
 export interface NextReminderPlan {
   scheduledAt: string | null;
@@ -194,15 +197,7 @@ export interface DailySummary {
   goalMl: number;
   completionRatio: number;
   met: boolean;
-  energyLevel: EnergyLevel | null;
   logCount: number;
-}
-
-export interface EnergyCorrelationRow {
-  energyLevel: EnergyLevel;
-  daysCount: number;
-  averageCompletionPct: number;
-  averageVolumeMl: number;
 }
 
 export interface BeverageMixItem {
@@ -219,7 +214,12 @@ export type AquariumSpecies =
   | 'neon_tetra'
   | 'glass_catfish'
   | 'moon_jellyfish'
-  | 'golden_koi';
+  | 'golden_koi'
+  | 'coral_betta'
+  | 'celestial_angelfish'
+  | 'sapphire_discus'
+  | 'lantern_seahorse'
+  | 'emerald_manta';
 
 export type AquariumFishTier = 'base' | 'tetras' | 'catfish' | 'jellyfish' | 'golden_koi';
 
@@ -240,6 +240,12 @@ export interface AquariumCreatureSpec {
   depthBand: readonly [number, number];
   baseSpeed: number;
   scale: number;
+  depthLayer: AquariumDepthLayer;
+  laneYRatio: number;
+  waveAmplitudePx: number;
+  wavePeriodMs: number;
+  phaseOffsetRad: number;
+  depthOpacity: number;
 }
 
 export interface AquariumNextUnlock {
@@ -255,6 +261,7 @@ export interface AquariumStateInput {
   phase: SchedulePhase;
   currentStreak: number;
   hasPriorHistory: boolean;
+  dateKey?: string;
 }
 
 export interface AquariumState {
@@ -275,6 +282,8 @@ export interface AquariumState {
   lightBeamOpacity: number;
   fishSpeedMultiplier: number;
   depthBias: number;
+  dailyFeaturedSpecies: AquariumSpecies;
+  dailyFeaturedLabel: string;
 }
 
 export interface TiltSloshInput {
@@ -282,6 +291,7 @@ export interface TiltSloshInput {
   angularSpeedDegPerSec: number;
   nowMs: number;
   lastSloshAtMs: number;
+  shakeAccelG?: number;
 }
 
 export interface TiltSloshOutput {
@@ -299,6 +309,11 @@ export interface TimelineMilestone {
   minutesOfDay: number;
   xRatio: number;
   isCutoff: boolean;
+  targetMl?: number;
+  consumedMl?: number;
+  remainingMl?: number;
+  status?: WindowProgress['status'];
+  isActive?: boolean;
 }
 
 export interface TimelineDropletNode {
@@ -335,12 +350,16 @@ export interface NotificationCopyResult {
   body: string;
 }
 
-export interface HydraDeepLinkAction {
-  type: 'log';
-  amountMl: number | null;
-  beverageType: BeverageType;
-  source: LogSource;
-}
+export type HydraDeepLinkAction =
+  | {
+      type: 'log';
+      amountMl: number | null;
+      beverageType: BeverageType;
+      source: LogSource;
+    }
+  | {
+      type: 'history';
+    };
 
 export interface WidgetSnapshot {
   updatedAt: string;
@@ -357,4 +376,20 @@ export interface WidgetSnapshot {
   streakDays: number;
   isSleepMode: boolean;
   fishTier: AquariumFishTier;
+  tankTheme: TankTheme;
+}
+
+export interface HydraBackupReminderState extends BackoffState {
+  snoozeUntil: string | null;
+  lastScheduledAt: string | null;
+  lastReason: ReminderReason | null;
+}
+
+export interface HydraBackupPayloadV1 {
+  version: 1;
+  exportedAt: string;
+  profile: UserProfile;
+  presets: ContainerPreset[];
+  drinkLogs: DrinkLog[];
+  reminderState: HydraBackupReminderState;
 }

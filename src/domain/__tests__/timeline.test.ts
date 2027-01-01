@@ -27,13 +27,25 @@ describe('timeline layout domain module', () => {
     expect(layout.milestones[0]?.label).toBe('Morning');
     expect(layout.milestones[0]?.clockLabel).toBe('7 AM');
     expect(layout.milestones[0]?.xRatio).toBe(0);
+    expect(layout.milestones[0]?.targetMl).toBe(880);
+    expect(layout.milestones[0]?.consumedMl).toBe(0);
+    expect(layout.milestones[0]?.remainingMl).toBe(880);
+    expect(layout.milestones[0]?.status).toBe('missed');
+    expect(layout.milestones[0]?.isActive).toBe(false);
     expect(layout.milestones[1]?.label).toBe('Afternoon');
     expect(layout.milestones[1]?.xRatio).toBe(0.4);
+    expect(layout.milestones[1]?.targetMl).toBe(880);
+    expect(layout.milestones[1]?.status).toBe('active');
+    expect(layout.milestones[1]?.isActive).toBe(true);
     expect(layout.milestones[2]?.label).toBe('Evening');
     expect(layout.milestones[2]?.xRatio).toBe(0.8);
+    expect(layout.milestones[2]?.targetMl).toBe(440);
+    expect(layout.milestones[2]?.status).toBe('upcoming');
+    expect(layout.milestones[2]?.isActive).toBe(false);
     expect(layout.milestones[3]?.label).toBe('Cutoff');
     expect(layout.milestones[3]?.clockLabel).toBe('9 PM');
     expect(layout.milestones[3]?.isCutoff).toBe(true);
+    expect(layout.milestones[3]?.targetMl).toBeUndefined();
     expect(layout.droplets).toEqual([]);
   });
 
@@ -124,5 +136,39 @@ describe('timeline layout domain module', () => {
     expect(layout.milestones).toHaveLength(1);
     expect(layout.milestones[0]?.clockLabel).toBe('12 AM');
     expect(layout.nowXRatio).toBe(0.5);
+  });
+
+  it('fans clustered pours leftward at the right edge instead of stacking at 0.97', () => {
+    const lateLogs = [
+      createDrinkLogRecord({
+        id: 'late-1',
+        timestamp: new Date(2026, 11, 27, 22, 0).toISOString(),
+        beverageType: 'water',
+        rawVolumeMl: 750,
+        source: 'app',
+      }),
+      createDrinkLogRecord({
+        id: 'late-2',
+        timestamp: new Date(2026, 11, 27, 22, 1).toISOString(),
+        beverageType: 'water',
+        rawVolumeMl: 750,
+        source: 'app',
+      }),
+    ];
+    const pacing = evaluatePacingStatus({
+      now: new Date(2026, 11, 27, 22, 5),
+      profile,
+      totalGoalMl: 2400,
+      todayLogs: lateLogs,
+    });
+    const layout = buildTimelineLayout({
+      profile,
+      pacing,
+      todayLogs: lateLogs,
+    });
+    expect(layout.droplets).toHaveLength(2);
+    expect(layout.droplets[0]?.xRatio).toBe(0.97);
+    expect(layout.droplets[1]?.xRatio).toBeLessThan(0.97);
+    expect(layout.droplets[1]?.yOffsetPx).toBe(-10);
   });
 });

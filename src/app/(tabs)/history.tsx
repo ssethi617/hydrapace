@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Flame, ShieldCheck, Sparkles, TrendingUp } from 'lucide-react-native';
+import { StatusBar } from 'expo-status-bar';
+import { Flame, ShieldCheck } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,7 +9,6 @@ import {
   buildDailySummaries,
   calculateDynamicGoal,
   computeBeverageBreakdown,
-  computeEnergyHydrationCorrelation,
   evaluateStreakHistory,
   filterLogsForDate,
   formatVolume,
@@ -22,10 +22,8 @@ export default function HistoryScreen() {
   const { colors } = useHydraTheme();
   const profile = useHydraStore((s) => s.profile);
   const logs = useHydraStore((s) => s.logs);
-  const checkins = useHydraStore((s) => s.checkins);
   const weather = useHydraStore((s) => s.weather);
   const workoutMinutesToday = useHydraStore((s) => s.workoutMinutesToday);
-  const loadSampleHistory = useHydraStore((s) => s.loadSampleHistory);
 
   const [range, setRange] = useState<7 | 30>(7);
   const now = useMemo(() => new Date(), [logs.length]);
@@ -46,12 +44,11 @@ export default function HistoryScreen() {
     () =>
       buildDailySummaries({
         logs,
-        checkins,
         dailyGoalMl: goal.totalGoalMl,
         endDate: now,
         daysCount: range,
       }),
-    [checkins, goal.totalGoalMl, logs, now, range]
+    [goal.totalGoalMl, logs, now, range]
   );
 
   const streak = useMemo(
@@ -67,7 +64,6 @@ export default function HistoryScreen() {
     [profile.streakFreezes, summaries]
   );
 
-  const correlation = useMemo(() => computeEnergyHydrationCorrelation(summaries), [summaries]);
   const beverageMix = useMemo(() => computeBeverageBreakdown(logs), [logs]);
   const activeDateKey = summaries.some((s) => s.date === selectedDate)
     ? selectedDate
@@ -82,6 +78,7 @@ export default function HistoryScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <StatusBar style="light" />
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
@@ -217,30 +214,6 @@ export default function HistoryScreen() {
             selectedDate={activeDateKey}
             onSelectDate={setSelectedDate}
           />
-
-          {logs.length < 3 && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                loadSampleHistory().catch(() => {});
-              }}
-              style={{
-                minHeight: 42,
-                borderRadius: 12,
-                backgroundColor: colors.primarySoft,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                marginTop: 2,
-              }}
-            >
-              <Sparkles size={14} color={colors.primary} />
-              <Text style={{ fontFamily: FONT_FAMILY.bold, fontSize: 12.5, color: colors.primary }}>
-                Load 10-Day Sample History to Explore Insights
-              </Text>
-            </Pressable>
-          )}
         </View>
 
         {/* Selected day glass-by-glass breakdown */}
@@ -251,7 +224,6 @@ export default function HistoryScreen() {
             </Text>
             <Text style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 12, color: colors.primary, ...TABULAR_NUMS }}>
               {activeSummary ? formatVolume(activeSummary.effectiveVolumeMl, profile.unit) : '0 ml'}
-              {activeSummary?.energyLevel ? ` · Energy: ${activeSummary.energyLevel.toUpperCase()}` : ''}
             </Text>
           </View>
 
@@ -274,60 +246,6 @@ export default function HistoryScreen() {
               <DrinkLogRow key={log.id} log={log} unit={profile.unit} />
             ))
           )}
-        </View>
-
-        {/* Hydration x Energy outcome correlation */}
-        <View
-          style={{
-            backgroundColor: colors.surface,
-            borderRadius: 22,
-            padding: 16,
-            borderWidth: 1,
-            borderColor: colors.border,
-            gap: 11,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-            <TrendingUp size={16} color={colors.accentTeal} />
-            <Text style={{ fontFamily: FONT_FAMILY.bold, fontSize: 14, color: colors.ink }}>
-              Hydration × Energy Correlation
-            </Text>
-          </View>
-
-          {correlation.map((row) => {
-            const label = row.energyLevel === 'high' ? 'High Energy' : row.energyLevel === 'ok' ? 'OK Energy' : 'Low Energy';
-            const barColor =
-              row.energyLevel === 'high'
-                ? colors.accentTeal
-                : row.energyLevel === 'ok'
-                ? colors.primary
-                : colors.warning;
-            return (
-              <View key={row.energyLevel} style={{ gap: 5 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 12.5, color: colors.ink }}>
-                    {label}{' '}
-                    <Text style={{ color: colors.inkTertiary, fontFamily: FONT_FAMILY.medium }}>
-                      ({row.daysCount} {row.daysCount === 1 ? 'day' : 'days'})
-                    </Text>
-                  </Text>
-                  <Text style={{ fontFamily: FONT_FAMILY.bold, fontSize: 12.5, color: barColor, ...TABULAR_NUMS }}>
-                    {row.daysCount > 0 ? `${row.averageCompletionPct}% avg` : '—'}
-                  </Text>
-                </View>
-                <View style={{ height: 7, borderRadius: 999, backgroundColor: colors.surfaceMuted, overflow: 'hidden' }}>
-                  <View
-                    style={{
-                      height: '100%',
-                      width: `${Math.min(100, row.averageCompletionPct)}%`,
-                      borderRadius: 999,
-                      backgroundColor: barColor,
-                    }}
-                  />
-                </View>
-              </View>
-            );
-          })}
         </View>
 
         {/* Beverage mix */}

@@ -9,6 +9,7 @@ import {
   ANDROID_WIDGET_RECEIVER_NAME,
   IOS_APP_GROUP_IDENTIFIER,
   REQUIRED_ANDROID_PERMISSIONS,
+  REQUIRED_BOOT_RECEIVER_ACTIONS,
   applyAndroidAppBuildGradle,
   applyAndroidGradleProperties,
   applyAndroidManifest,
@@ -44,7 +45,7 @@ describe('withHydraPaceNative Expo Config Plugin', () => {
     expect(typeof plist.NSLocationWhenInUseUsageDescription).toBe('string');
   });
 
-  it('injects Android permissions, boot receiver, and Glance widget receiver idempotently', () => {
+  it('injects Android permissions, Auto Backup attributes, boot receiver actions, and Glance widget receiver idempotently', () => {
     const manifest = {
       manifest: {
         'uses-permission': [{ $: { 'android:name': 'android.permission.INTERNET' } }],
@@ -57,12 +58,23 @@ describe('withHydraPaceNative Expo Config Plugin', () => {
       expect(permNames).toContain(required);
     }
 
+    const appAttrs = once.manifest.application?.[0]?.$;
+    expect(appAttrs?.['android:allowBackup']).toBe('true');
+    expect(appAttrs?.['android:fullBackupContent']).toBe('@xml/backup_rules');
+    expect(appAttrs?.['android:dataExtractionRules']).toBe('@xml/data_extraction_rules');
+
     const receivers = once.manifest.application?.[0]?.receiver ?? [];
     expect(receivers).toHaveLength(2);
     expect(receivers.map((r) => r.$['android:name'])).toEqual([
       '.HydraPaceBootReceiver',
       ANDROID_WIDGET_RECEIVER_NAME,
     ]);
+
+    const bootReceiver = receivers[0];
+    const bootActions = (bootReceiver?.['intent-filter']?.[0]?.action ?? []).map(
+      (a) => a.$['android:name']
+    );
+    expect(bootActions).toEqual([...REQUIRED_BOOT_RECEIVER_ACTIONS]);
 
     const widgetReceiver = receivers[1];
     expect(widgetReceiver?.$['android:exported']).toBe('true');
@@ -78,6 +90,52 @@ describe('withHydraPaceNative Expo Config Plugin', () => {
     const onceLength = once.manifest['uses-permission']?.length ?? 0;
     expect(twice.manifest['uses-permission']).toHaveLength(onceLength);
     expect(twice.manifest.application?.[0]?.receiver).toHaveLength(2);
+    expect(
+      (twice.manifest.application?.[0]?.receiver?.[0]?.['intent-filter']?.[0]?.action ?? []).map(
+        (a) => a.$['android:name']
+      )
+    ).toEqual([...REQUIRED_BOOT_RECEIVER_ACTIONS]);
+  });
+
+  it('upgrades an existing HydraPaceBootReceiver missing newer intent-filter actions without duplicating', () => {
+    const legacyManifest = {
+      manifest: {
+        application: [
+          {
+            $: { 'android:name': '.MainApplication' },
+            receiver: [
+              {
+                $: {
+                  'android:name': '.HydraPaceBootReceiver',
+                  'android:enabled': 'true',
+                  'android:exported': 'false',
+                },
+                'intent-filter': [
+                  {
+                    action: [
+                      { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+                      { $: { 'android:name': 'android.intent.action.QUICKBOOT_POWERON' } },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const upgraded = applyAndroidManifest(legacyManifest);
+    const appAttrs = upgraded.manifest.application?.[0]?.$;
+    expect(appAttrs?.['android:name']).toBe('.MainApplication');
+    expect(appAttrs?.['android:allowBackup']).toBe('true');
+    expect(appAttrs?.['android:fullBackupContent']).toBe('@xml/backup_rules');
+    expect(appAttrs?.['android:dataExtractionRules']).toBe('@xml/data_extraction_rules');
+
+    const bootActions = (
+      upgraded.manifest.application?.[0]?.receiver?.[0]?.['intent-filter']?.[0]?.action ?? []
+    ).map((a) => a.$['android:name']);
+    expect(bootActions).toEqual([...REQUIRED_BOOT_RECEIVER_ACTIONS]);
   });
 
   it('sets Android minSdkVersion=26 and disables R8 minification idempotently', () => {

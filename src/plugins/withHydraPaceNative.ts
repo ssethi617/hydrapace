@@ -40,6 +40,20 @@ const ANDROID_WIDGET_KOTLIN_FILES = [
   'HydraPaceWidgetPackage.kt',
 ] as const;
 
+const ANDROID_RES_XML_FILES = [
+  'hydrapace_widget_info.xml',
+  'backup_rules.xml',
+  'data_extraction_rules.xml',
+] as const;
+
+export const REQUIRED_BOOT_RECEIVER_ACTIONS = [
+  'android.intent.action.BOOT_COMPLETED',
+  'android.intent.action.QUICKBOOT_POWERON',
+  'android.intent.action.MY_PACKAGE_REPLACED',
+  'android.intent.action.TIMEZONE_CHANGED',
+  'android.intent.action.TIME_SET',
+] as const;
+
 const ANDROID_WIDGET_DRAWABLE_FILES = [
   'widget_bg_aquarium.xml',
   'ic_hydra_fish.xml',
@@ -101,12 +115,15 @@ interface ManifestReceiverEntry {
   }>;
 }
 
+interface AndroidApplicationEntry {
+  $?: Record<string, string | undefined>;
+  receiver?: ManifestReceiverEntry[];
+}
+
 interface AndroidManifestObject {
   manifest: {
     'uses-permission'?: ManifestPermissionEntry[];
-    application?: Array<{
-      receiver?: ManifestReceiverEntry[];
-    }>;
+    application?: AndroidApplicationEntry[];
   };
 }
 
@@ -125,11 +142,18 @@ export function applyAndroidManifest(manifest: AndroidManifestObject): AndroidMa
 
   const mainApp = manifest.manifest.application?.[0];
   if (mainApp) {
+    mainApp.$ = {
+      ...(mainApp.$ ?? {}),
+      'android:allowBackup': 'true',
+      'android:fullBackupContent': '@xml/backup_rules',
+      'android:dataExtractionRules': '@xml/data_extraction_rules',
+    };
+
     const receivers = mainApp.receiver ?? [];
-    const hasBootReceiver = receivers.some(
+    const existingBootReceiver = receivers.find(
       (r) => r.$['android:name'] === '.HydraPaceBootReceiver'
     );
-    if (!hasBootReceiver) {
+    if (!existingBootReceiver) {
       receivers.push({
         $: {
           'android:name': '.HydraPaceBootReceiver',
@@ -138,13 +162,26 @@ export function applyAndroidManifest(manifest: AndroidManifestObject): AndroidMa
         },
         'intent-filter': [
           {
-            action: [
-              { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
-              { $: { 'android:name': 'android.intent.action.QUICKBOOT_POWERON' } },
-            ],
+            action: REQUIRED_BOOT_RECEIVER_ACTIONS.map((actionName) => ({
+              $: { 'android:name': actionName },
+            })),
           },
         ],
       });
+    } else {
+      const filters = existingBootReceiver['intent-filter'] ?? [{ action: [] }];
+      const primaryFilter = filters[0] ?? { action: [] };
+      const existingActions = new Set(primaryFilter.action.map((a) => a.$['android:name']));
+      const nextActions = [...primaryFilter.action];
+      for (const actionName of REQUIRED_BOOT_RECEIVER_ACTIONS) {
+        if (!existingActions.has(actionName)) {
+          nextActions.push({ $: { 'android:name': actionName } });
+          existingActions.add(actionName);
+        }
+      }
+      primaryFilter.action = nextActions;
+      filters[0] = primaryFilter;
+      existingBootReceiver['intent-filter'] = filters;
     }
 
     const hasWidgetReceiver = receivers.some(
@@ -370,25 +407,43 @@ const withHydraPaceNative: ConfigPlugin = (config) => {
       const widgetPackagePath = path.join(packagePath, 'widget');
       const resXmlPath = path.join(appMainPath, 'res', 'xml');
       const resDrawablePath = path.join(appMainPath, 'res', 'drawable');
+      const resRawPath = path.join(appMainPath, 'res', 'raw');
       const templatesAndroidDir = path.resolve(__dirname, 'native-templates', 'android');
 
       fs.mkdirSync(packagePath, { recursive: true });
       fs.mkdirSync(widgetPackagePath, { recursive: true });
       fs.mkdirSync(resXmlPath, { recursive: true });
       fs.mkdirSync(resDrawablePath, { recursive: true });
+      fs.mkdirSync(resRawPath, { recursive: true });
 
-      // Write boot receiver.
+      // Write boot/upgrade/timezone/time receiver to refresh Glance widgets alongside Notifee.
       const receiverFile = path.join(packagePath, 'HydraPaceBootReceiver.kt');
       const receiverSource = `package com.hydrapace.app
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.glance.appwidget.updateAll
+import com.hydrapace.app.widget.HydraPaceGlanceWidget
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class HydraPaceBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // Triggered on BOOT_COMPLETED alongside Notifee's built-in RebootBroadcastReceiver
-        // to ensure the app process initializes and retains exact alarm schedules.
+        // Triggered on boot, app upgrade, timezone, and time changes alongside Notifee's
+        // RebootBroadcastReceiver to refresh exact-alarm schedules and Glance widgets.
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                HydraPaceGlanceWidget().updateAll(appContext)
+            } catch (_: Exception) {
+                // Ignore transient widget host errors during early boot or time changes.
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 }
 `;
@@ -402,16 +457,29 @@ class HydraPaceBootReceiver : BroadcastReceiver() {
         );
       }
 
-      // Copy widget provider XML and vector/shape drawables.
-      fs.copyFileSync(
-        path.join(templatesAndroidDir, 'res', 'xml', 'hydrapace_widget_info.xml'),
-        path.join(resXmlPath, 'hydrapace_widget_info.xml')
-      );
+      // Copy widget provider XML, Auto Backup rules XML, and vector/shape drawables.
+      for (const fileName of ANDROID_RES_XML_FILES) {
+        fs.copyFileSync(
+          path.join(templatesAndroidDir, 'res', 'xml', fileName),
+          path.join(resXmlPath, fileName)
+        );
+      }
       for (const fileName of ANDROID_WIDGET_DRAWABLE_FILES) {
         fs.copyFileSync(
           path.join(templatesAndroidDir, 'res', 'drawable', fileName),
           path.join(resDrawablePath, fileName)
         );
+      }
+
+      // Copy notification chime audio asset to res/raw when present.
+      const chimeAssetPath = path.join(
+        mod.modRequest.projectRoot,
+        'assets',
+        'audio',
+        'hydra_chime.mp3'
+      );
+      if (fs.existsSync(chimeAssetPath)) {
+        fs.copyFileSync(chimeAssetPath, path.join(resRawPath, 'hydra_chime.mp3'));
       }
 
       // Register HydraPaceWidgetPackage in MainApplication.kt.

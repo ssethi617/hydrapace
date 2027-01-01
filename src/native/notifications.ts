@@ -11,7 +11,9 @@ import { Platform } from 'react-native';
 import {
   buildAquariumNotificationCopy,
   buildDailySummaries,
+  buildEndOfDaySummaryCopy,
   calculateDynamicGoal,
+  calculateEndOfDaySummaryTime,
   calculateNextReminder,
   createDrinkLogRecord,
   evaluatePacingStatus,
@@ -19,8 +21,11 @@ import {
   filterLogsForDate,
   formatVolumeCompact,
   reduceBackoffEvent,
+  resolveWindowAtTimestamp,
   toLocalDateKey,
   type BackoffState,
+  type PacingEvaluation,
+  type UserProfile,
 } from '@/domain';
 import { buildWidgetSnapshot, getHydraRepository, persistWidgetSnapshot } from '@/data';
 import type {
@@ -30,11 +35,15 @@ import type {
   ScheduledReminderSummary,
 } from './types';
 
-export const PACING_CHANNEL_ID = 'hydrapace-pacing';
+export const PACING_CHANNEL_ID = 'hydrapace-pacing-v2';
+export const SUMMARY_CHANNEL_ID = 'hydrapace-summary-v1';
 export const PACING_CATEGORY_ID = 'hydrapace-pacing';
 export const ACTION_LOG_PRIMARY = 'LOG_PRIMARY_CONTAINER';
 export const ACTION_SNOOZE_30M = 'SNOOZE_30M';
+export const SUMMARY_TRIGGER_ID = 'hydrapace-eod-summary';
+const LEGACY_PACING_CHANNEL_ID = 'hydrapace-pacing';
 const PACING_TRIGGER_ID = 'hydrapace-next-pacing-alarm';
+const NOTIFICATION_SOUND = 'hydra_chime';
 
 let handlerRegistered = false;
 let lastScheduled: ScheduledReminderSummary | null = null;
@@ -46,12 +55,24 @@ function createUniqueId(): string {
 async function ensureChannelAndCategories(primaryVolumeLabel: string): Promise<void> {
   try {
     if (Platform.OS === 'android') {
+      try {
+        await notifee.deleteChannel(LEGACY_PACING_CHANNEL_ID);
+      } catch {
+        // Ignore when legacy channel does not exist or cannot be deleted.
+      }
       await notifee.createChannel({
         id: PACING_CHANNEL_ID,
         name: 'Hydration Pacing',
         description: 'Context-aware hydration reminders ending before bedtime cutoff',
         importance: AndroidImportance.HIGH,
-        sound: 'default',
+        sound: NOTIFICATION_SOUND,
+      });
+      await notifee.createChannel({
+        id: SUMMARY_CHANNEL_ID,
+        name: 'Daily Summary',
+        description: 'Gentle evening recap inviting you to review pacing in History',
+        importance: AndroidImportance.DEFAULT,
+        sound: NOTIFICATION_SOUND,
       });
     }
     if (Platform.OS === 'ios') {
@@ -78,80 +99,10 @@ async function ensureChannelAndCategories(primaryVolumeLabel: string): Promise<v
   }
 }
 
-export async function requestNotificationPermissions(): Promise<NotificationPermissionResult> {
-  try {
-    const settings = await notifee.requestPermission();
-    return {
-      granted: settings.authorizationStatus >= AuthorizationStatus.AUTHORIZED,
-    };
-  } catch {
-    return { granted: false };
-  }
-}
-
-export async function scheduleExactPacingReminder(
-  input: ScheduleReminderInput
-): Promise<ScheduledReminderSummary | null> {
-  const { plan, profile, pacing } = input;
-  const primaryLabel = formatVolumeCompact(profile.primaryContainerMl, profile.unit);
-  await ensureChannelAndCategories(primaryLabel);
-
-  try {
-    await notifee.cancelTriggerNotification(PACING_TRIGGER_ID);
-  } catch {
-    // Ignore when no previous trigger exists.
-  }
-
-  if (!plan.scheduledAt) {
-    lastScheduled = null;
-    return null;
-  }
-
-  const triggerTime = new Date(plan.scheduledAt).getTime();
-  if (triggerTime <= Date.now()) {
-    lastScheduled = null;
-    return null;
-  }
-
-  const targetWin = plan.targetWindow
-    ? pacing.windows.find((w) => w.name === plan.targetWindow)
-    : undefined;
-  const { title, body } = buildAquariumNotificationCopy({
-    window: plan.targetWindow,
-    primaryContainerMl: profile.primaryContainerMl,
-    remainingWindowMl: targetWin ? targetWin.deficitMl : pacing.remainingGoalMl,
-    unit: profile.unit,
-    cutoffTime: pacing.cutoffTime,
-  });
-  const deepLink = `hydrapace://log?amount=${profile.primaryContainerMl}&beverage=water&source=notification`;
-
-  const notification = {
-    id: PACING_TRIGGER_ID,
-    title,
-    body,
-    data: {
-      deepLink,
-    },
-    android: {
-      channelId: PACING_CHANNEL_ID,
-      importance: AndroidImportance.HIGH,
-      pressAction: { id: 'default' },
-      actions: [
-        {
-          title: `+ ${primaryLabel}`,
-          pressAction: { id: ACTION_LOG_PRIMARY },
-        },
-        {
-          title: 'Snooze 30m',
-          pressAction: { id: ACTION_SNOOZE_30M },
-        },
-      ],
-    },
-    ios: {
-      categoryId: PACING_CATEGORY_ID,
-    },
-  };
-
+async function createTriggerWithExactFallback(
+  notification: Parameters<typeof notifee.createTriggerNotification>[0],
+  triggerTime: number
+): Promise<boolean> {
   let useExactAlarm = Platform.OS !== 'android';
   if (Platform.OS === 'android') {
     try {
@@ -174,24 +125,160 @@ export async function scheduleExactPacingReminder(
         type: preferredAlarmType,
       },
     });
+    return true;
   } catch {
-    if (useExactAlarm) {
-      try {
-        await notifee.createTriggerNotification(notification, {
-          type: TriggerType.TIMESTAMP,
-          timestamp: triggerTime,
-          alarmManager: {
-            type: AlarmType.SET_AND_ALLOW_WHILE_IDLE,
-          },
-        });
-      } catch {
-        lastScheduled = null;
-        return null;
-      }
-    } else {
-      lastScheduled = null;
-      return null;
+    if (!useExactAlarm) {
+      return false;
     }
+    try {
+      await notifee.createTriggerNotification(notification, {
+        type: TriggerType.TIMESTAMP,
+        timestamp: triggerTime,
+        alarmManager: {
+          type: AlarmType.SET_AND_ALLOW_WHILE_IDLE,
+        },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export async function requestNotificationPermissions(): Promise<NotificationPermissionResult> {
+  try {
+    const settings = await notifee.requestPermission();
+    return {
+      granted: settings.authorizationStatus >= AuthorizationStatus.AUTHORIZED,
+    };
+  } catch {
+    return { granted: false };
+  }
+}
+
+export async function scheduleEndOfDaySummaryNotification(params: {
+  profile: UserProfile;
+  pacing: PacingEvaluation;
+  streakDays: number;
+  now?: Date;
+}): Promise<void> {
+  const { profile, pacing, streakDays } = params;
+  const referenceNow = params.now ?? new Date();
+  const primaryLabel = formatVolumeCompact(profile.primaryContainerMl, profile.unit);
+  await ensureChannelAndCategories(primaryLabel);
+
+  try {
+    await notifee.cancelTriggerNotification(SUMMARY_TRIGGER_ID);
+  } catch {
+    // Ignore when no previous summary trigger exists.
+  }
+
+  const summaryDate = calculateEndOfDaySummaryTime(referenceNow, profile);
+  const triggerTime = summaryDate.getTime();
+  if (triggerTime <= referenceNow.getTime()) {
+    return;
+  }
+
+  const { title, body } = buildEndOfDaySummaryCopy({
+    consumedEffectiveMl: pacing.consumedEffectiveMl,
+    totalGoalMl: pacing.totalGoalMl,
+    unit: profile.unit,
+    streakDays,
+  });
+
+  await createTriggerWithExactFallback(
+    {
+      id: SUMMARY_TRIGGER_ID,
+      title,
+      body,
+      data: {
+        deepLink: 'hydrapace://history',
+      },
+      android: {
+        channelId: SUMMARY_CHANNEL_ID,
+        importance: AndroidImportance.DEFAULT,
+        sound: NOTIFICATION_SOUND,
+        pressAction: { id: 'default' },
+      },
+    },
+    triggerTime
+  );
+}
+
+export async function scheduleExactPacingReminder(
+  input: ScheduleReminderInput
+): Promise<ScheduledReminderSummary | null> {
+  const { plan, profile, pacing } = input;
+  const primaryLabel = formatVolumeCompact(profile.primaryContainerMl, profile.unit);
+  await ensureChannelAndCategories(primaryLabel);
+
+  try {
+    await notifee.cancelTriggerNotification(PACING_TRIGGER_ID);
+  } catch {
+    // Ignore when no previous trigger exists.
+  }
+
+  await scheduleEndOfDaySummaryNotification({
+    profile,
+    pacing,
+    streakDays: input.streakDays ?? 0,
+  });
+
+  if (!plan.scheduledAt) {
+    lastScheduled = null;
+    return null;
+  }
+
+  const fireDate = new Date(plan.scheduledAt);
+  const triggerTime = fireDate.getTime();
+  if (triggerTime <= Date.now()) {
+    lastScheduled = null;
+    return null;
+  }
+
+  const copyWindow = resolveWindowAtTimestamp(fireDate, profile);
+  const targetWin = pacing.windows.find((w) => w.name === copyWindow);
+  const { title, body } = buildAquariumNotificationCopy({
+    window: copyWindow,
+    primaryContainerMl: profile.primaryContainerMl,
+    remainingWindowMl: targetWin ? targetWin.deficitMl : pacing.remainingGoalMl,
+    unit: profile.unit,
+    cutoffTime: pacing.cutoffTime,
+  });
+  const deepLink = `hydrapace://log?amount=${profile.primaryContainerMl}&beverage=water&source=notification`;
+
+  const notification = {
+    id: PACING_TRIGGER_ID,
+    title,
+    body,
+    data: {
+      deepLink,
+    },
+    android: {
+      channelId: PACING_CHANNEL_ID,
+      importance: AndroidImportance.HIGH,
+      sound: NOTIFICATION_SOUND,
+      pressAction: { id: 'default' },
+      actions: [
+        {
+          title: `+ ${primaryLabel}`,
+          pressAction: { id: ACTION_LOG_PRIMARY },
+        },
+        {
+          title: 'Snooze 30m',
+          pressAction: { id: ACTION_SNOOZE_30M },
+        },
+      ],
+    },
+    ios: {
+      categoryId: PACING_CATEGORY_ID,
+    },
+  };
+
+  const scheduled = await createTriggerWithExactFallback(notification, triggerTime);
+  if (!scheduled) {
+    lastScheduled = null;
+    return null;
   }
 
   lastScheduled = {
@@ -200,6 +287,7 @@ export async function scheduleExactPacingReminder(
     body,
     primaryActionLabel: `+ ${primaryLabel}`,
     reason: plan.reason,
+    sound: NOTIFICATION_SOUND,
   };
   return lastScheduled;
 }
@@ -287,10 +375,8 @@ async function handleBackgroundEvent(event: Event): Promise<void> {
     lastReason: nextPlan.reason,
   });
 
-  const checkins = await repo.listDailyCheckins();
   const summaries = buildDailySummaries({
     logs: allLogs,
-    checkins,
     dailyGoalMl: goal.totalGoalMl,
     endDate: now,
     daysCount: 30,
@@ -314,7 +400,18 @@ async function handleBackgroundEvent(event: Event): Promise<void> {
     })
   );
 
-  await scheduleExactPacingReminder({ plan: nextPlan, profile, pacing: nextPacing });
+  await scheduleExactPacingReminder({
+    plan: nextPlan,
+    profile,
+    pacing: nextPacing,
+    streakDays: streak.currentStreak,
+  });
+  await scheduleEndOfDaySummaryNotification({
+    profile,
+    pacing: nextPacing,
+    streakDays: streak.currentStreak,
+    now,
+  });
 }
 
 export function registerBackgroundNotificationHandler(): void {

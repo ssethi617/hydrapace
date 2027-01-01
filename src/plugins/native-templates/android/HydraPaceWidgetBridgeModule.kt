@@ -1,5 +1,7 @@
 package com.hydrapace.app.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import androidx.glance.appwidget.updateAll
 import com.facebook.react.bridge.Promise
@@ -50,6 +52,23 @@ class HydraPaceWidgetBridgeModule(
             promise.resolve(if (rawPending.isNullOrBlank()) "[]" else rawPending)
         } catch (e: Exception) {
             promise.reject("WIDGET_PENDING_READ_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun requestPinWidget(promise: Promise) {
+        try {
+            val ctx = reactApplicationContext
+            val manager = AppWidgetManager.getInstance(ctx)
+            if (!manager.isRequestPinAppWidgetSupported) {
+                promise.resolve(false)
+                return
+            }
+            val provider = ComponentName(ctx, HydraPaceWidgetReceiver::class.java)
+            val requested = manager.requestPinAppWidget(provider, null, null)
+            promise.resolve(requested)
+        } catch (_: Exception) {
+            promise.resolve(false)
         }
     }
 }

@@ -147,6 +147,85 @@ function classifyLogToWindow(
   return 'evening';
 }
 
+export function resolveWindowAtTimestamp(
+  fireDate: Date,
+  profile: Pick<UserProfile, 'wakeTime' | 'bedtime' | 'cutoffMinutesBeforeBed'>
+): PacingWindowName {
+  const wakeMinutes = parseTimeToMinutes(profile.wakeTime);
+  const bedMinutes = parseTimeToMinutes(profile.bedtime);
+  const cutoffMinutes = computeCutoffMinutes(profile.bedtime, profile.cutoffMinutesBeforeBed);
+  const { activeSpan } = getRelativeDaySpan(wakeMinutes, bedMinutes, cutoffMinutes);
+  const morningDuration = Math.round(activeSpan * WINDOW_SHARES.morning);
+  const afternoonDuration = Math.round(activeSpan * WINDOW_SHARES.afternoon);
+  const fireMinutes = fireDate.getHours() * 60 + fireDate.getMinutes();
+  const rel = getRelativeMinutesFromWake(fireMinutes, wakeMinutes);
+  if (rel < morningDuration) return 'morning';
+  if (rel < morningDuration + afternoonDuration) return 'afternoon';
+  return 'evening';
+}
+
+export function computeNextMorningWakeDate(
+  now: Date,
+  profile: Pick<UserProfile, 'wakeTime'>
+): Date {
+  const wakeMinutes = parseTimeToMinutes(profile.wakeTime);
+  const targetMinutes = (wakeMinutes + 15) % MINUTES_PER_DAY;
+  const hours = Math.floor(targetMinutes / 60);
+  const minutes = targetMinutes % 60;
+  const candidate = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    hours,
+    minutes,
+    0,
+    0
+  );
+  if (candidate.getTime() > now.getTime()) {
+    return candidate;
+  }
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    hours,
+    minutes,
+    0,
+    0
+  );
+}
+
+export function calculateEndOfDaySummaryTime(
+  now: Date,
+  profile: Pick<UserProfile, 'bedtime' | 'cutoffMinutesBeforeBed'>
+): Date {
+  const cutoffMinutes = computeCutoffMinutes(profile.bedtime, profile.cutoffMinutesBeforeBed);
+  const summaryMinutes = ((cutoffMinutes - 15) % MINUTES_PER_DAY + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  const hours = Math.floor(summaryMinutes / 60);
+  const minutes = summaryMinutes % 60;
+  const candidate = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    hours,
+    minutes,
+    0,
+    0
+  );
+  if (candidate.getTime() > now.getTime()) {
+    return candidate;
+  }
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    hours,
+    minutes,
+    0,
+    0
+  );
+}
+
 export function evaluatePacingStatus(params: {
   now: Date;
   profile: Pick<UserProfile, 'wakeTime' | 'bedtime' | 'cutoffMinutesBeforeBed'>;
@@ -284,14 +363,19 @@ export function calculateNextReminder(params: {
     todayLogs,
   });
 
-  if (evaluation.remainingGoalMl <= 0) {
+  const scheduleNextMorning = (): NextReminderPlan => {
+    const nextMorning = computeNextMorningWakeDate(now, profile);
     return {
-      scheduledAt: null,
-      delayMinutes: null,
-      targetWindow: null,
-      reason: 'goal_met',
+      scheduledAt: nextMorning.toISOString(),
+      delayMinutes: Math.max(15, Math.round((nextMorning.getTime() - now.getTime()) / 60_000)),
+      targetWindow: 'morning',
+      reason: 'next_morning_wakeup',
       intervalMinutes: null,
     };
+  };
+
+  if (evaluation.remainingGoalMl <= 0) {
+    return scheduleNextMorning();
   }
 
   const wakeMinutes = parseTimeToMinutes(profile.wakeTime);
@@ -302,24 +386,8 @@ export function calculateNextReminder(params: {
   const relNow = getRelativeMinutesFromWake(nowMinutes, wakeMinutes);
   const minutesUntilCutoff = activeSpan - relNow;
 
-  if (evaluation.phase === 'cutoff') {
-    return {
-      scheduledAt: null,
-      delayMinutes: null,
-      targetWindow: null,
-      reason: 'cutoff_reached',
-      intervalMinutes: null,
-    };
-  }
-
-  if (evaluation.phase === 'sleep') {
-    return {
-      scheduledAt: null,
-      delayMinutes: null,
-      targetWindow: null,
-      reason: 'sleep_window',
-      intervalMinutes: null,
-    };
+  if (evaluation.phase === 'cutoff' || evaluation.phase === 'sleep') {
+    return scheduleNextMorning();
   }
 
   const activeWindow = evaluation.phase;
@@ -334,28 +402,18 @@ export function calculateNextReminder(params: {
     reason: 'backoff_paused_until_next_window' | 'window_target_met_wait_next'
   ): NextReminderPlan => {
     if (!evaluation.nextWindowName) {
-      return {
-        scheduledAt: null,
-        delayMinutes: null,
-        targetWindow: null,
-        reason: 'cutoff_reached',
-        intervalMinutes: null,
-      };
+      return scheduleNextMorning();
     }
     const delay = Math.max(15, minutesLeftInWindow + 5);
     if (delay >= minutesUntilCutoff) {
-      return {
-        scheduledAt: null,
-        delayMinutes: null,
-        targetWindow: null,
-        reason: 'cutoff_reached',
-        intervalMinutes: null,
-      };
+      return scheduleNextMorning();
     }
+    const scheduledDate = buildFutureDate(now, delay);
+    const scheduledAt = scheduledDate.toISOString();
     return {
-      scheduledAt: buildFutureDate(now, delay).toISOString(),
+      scheduledAt,
       delayMinutes: delay,
-      targetWindow: evaluation.nextWindowName,
+      targetWindow: resolveWindowAtTimestamp(new Date(scheduledAt), profile),
       reason,
       intervalMinutes: delay,
     };
@@ -368,18 +426,13 @@ export function calculateNextReminder(params: {
   if (snoozeUntil && snoozeUntil.getTime() > now.getTime()) {
     const snoozeDelay = Math.ceil((snoozeUntil.getTime() - now.getTime()) / 60_000);
     if (snoozeDelay >= minutesUntilCutoff) {
-      return {
-        scheduledAt: null,
-        delayMinutes: null,
-        targetWindow: null,
-        reason: 'cutoff_reached',
-        intervalMinutes: null,
-      };
+      return scheduleNextMorning();
     }
+    const scheduledAt = snoozeUntil.toISOString();
     return {
-      scheduledAt: snoozeUntil.toISOString(),
+      scheduledAt,
       delayMinutes: snoozeDelay,
-      targetWindow: activeWindow,
+      targetWindow: resolveWindowAtTimestamp(new Date(scheduledAt), profile),
       reason: 'snoozed',
       intervalMinutes: snoozeDelay,
     };
@@ -409,27 +462,25 @@ export function calculateNextReminder(params: {
   if (chosenDelay >= minutesUntilCutoff) {
     const safeBeforeCutoff = minutesUntilCutoff - 15;
     if (safeBeforeCutoff >= MIN_REMINDER_INTERVAL_MINUTES) {
+      const scheduledDate = buildFutureDate(now, safeBeforeCutoff);
+      const scheduledAt = scheduledDate.toISOString();
       return {
-        scheduledAt: buildFutureDate(now, safeBeforeCutoff).toISOString(),
+        scheduledAt,
         delayMinutes: safeBeforeCutoff,
-        targetWindow: activeWindow,
+        targetWindow: resolveWindowAtTimestamp(new Date(scheduledAt), profile),
         reason: 'window_pacing',
         intervalMinutes: adjustedInterval,
       };
     }
-    return {
-      scheduledAt: null,
-      delayMinutes: null,
-      targetWindow: null,
-      reason: 'cutoff_reached',
-      intervalMinutes: null,
-    };
+    return scheduleNextMorning();
   }
 
+  const scheduledDate = buildFutureDate(now, chosenDelay);
+  const scheduledAt = scheduledDate.toISOString();
   return {
-    scheduledAt: buildFutureDate(now, chosenDelay).toISOString(),
+    scheduledAt,
     delayMinutes: chosenDelay,
-    targetWindow: activeWindow,
+    targetWindow: resolveWindowAtTimestamp(new Date(scheduledAt), profile),
     reason: 'window_pacing',
     intervalMinutes: adjustedInterval,
   };

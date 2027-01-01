@@ -88,6 +88,7 @@ export function GraphicalTimelineTracker({
         }}
       >
         <Text
+          maxFontSizeMultiplier={1.3}
           style={{
             fontFamily: FONT_FAMILY.bold,
             fontSize: 10,
@@ -98,6 +99,7 @@ export function GraphicalTimelineTracker({
           {"TODAY'S STREAM"}
         </Text>
         <Text
+          maxFontSizeMultiplier={1.3}
           style={{
             fontFamily: FONT_FAMILY.semibold,
             fontSize: 10.5,
@@ -160,14 +162,16 @@ export function GraphicalTimelineTracker({
                 pointerEvents="none"
                 style={{
                   position: 'absolute',
-                  left: x - 0.75,
-                  top: TRACK_CENTER_Y - (milestone.isCutoff ? 9 : 6),
-                  width: 1.5,
-                  height: milestone.isCutoff ? 18 : 12,
+                  left: x - (milestone.isActive ? 1 : 0.75),
+                  top: TRACK_CENTER_Y - (milestone.isCutoff ? 9 : milestone.isActive ? 8 : 6),
+                  width: milestone.isActive ? 2 : 1.5,
+                  height: milestone.isCutoff ? 18 : milestone.isActive ? 16 : 12,
                   borderRadius: 999,
                   backgroundColor: milestone.isCutoff
                     ? 'rgba(167, 139, 250, 0.56)'
-                    : 'rgba(207, 250, 254, 0.28)',
+                    : milestone.isActive
+                      ? colors.aquariumCrest
+                      : 'rgba(207, 250, 254, 0.28)',
                 }}
               />
             );
@@ -187,6 +191,7 @@ export function GraphicalTimelineTracker({
           >
             <Text
               numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
               style={{
                 fontFamily: FONT_FAMILY.medium,
                 fontSize: 10.5,
@@ -232,121 +237,163 @@ export function GraphicalTimelineTracker({
           [...layout.droplets]
             .sort((a, b) => b.radiusPx - a.radiusPx)
             .map((node) => {
-            const def = getBeverageDefinition(node.log.beverageType);
-            const diameter = node.radiusPx * 2;
-            const centerX = HORIZONTAL_INSET + usableWidth * node.xRatio;
-            const centerY = TRACK_CENTER_Y + node.yOffsetPx;
-            const label = `${def.label}, ${formatVolume(node.log.rawVolumeMl, unit)} at ${node.timeLabel}. Tap to edit.`;
-            const glowSize = diameter + 8;
+              const def = getBeverageDefinition(node.log.beverageType);
+              const diameter = node.radiusPx * 2;
+              const centerX = HORIZONTAL_INSET + usableWidth * node.xRatio;
+              const centerY = TRACK_CENTER_Y + node.yOffsetPx;
+              const label = `${def.label}, ${formatVolume(node.log.rawVolumeMl, unit)} at ${node.timeLabel}. Tap to edit.`;
+              const glowSize = diameter + 8;
 
-            return (
-              <Pressable
-                key={node.log.id}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                hitSlop={10}
-                onPress={() => onPressLog(node.log)}
-                style={({ pressed }) => ({
-                  position: 'absolute',
-                  left: centerX - glowSize / 2,
-                  top: centerY - glowSize / 2,
-                  width: glowSize,
-                  height: glowSize,
-                  zIndex: Math.round(30 - node.radiusPx),
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transform: [{ scale: pressed ? 1.18 : 1 }],
-                })}
-              >
-                {/* Soft outer bioluminescent aura */}
-                <View
-                  pointerEvents="none"
-                  style={{
+              return (
+                <Pressable
+                  key={node.log.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  hitSlop={10}
+                  onPress={() => onPressLog(node.log)}
+                  style={({ pressed }) => ({
                     position: 'absolute',
+                    left: centerX - glowSize / 2,
+                    top: centerY - glowSize / 2,
                     width: glowSize,
                     height: glowSize,
-                    borderRadius: glowSize / 2,
-                    backgroundColor: node.colorHex,
-                    opacity: 0.24,
-                  }}
-                />
-                {/* Translucent glossy droplet bubble */}
-                <View
-                  pointerEvents="none"
-                  style={{
-                    width: diameter,
-                    height: diameter,
-                    borderRadius: diameter / 2,
-                    backgroundColor: node.colorHex,
-                    borderWidth: 1.5,
-                    borderColor: 'rgba(255, 255, 255, 0.78)',
+                    zIndex: Math.round(30 - node.radiusPx),
                     alignItems: 'center',
                     justifyContent: 'center',
-                    opacity: 0.92,
-                  }}
+                    transform: [{ scale: pressed ? 1.18 : 1 }],
+                  })}
                 >
-                  {/* Specular highlight glint */}
+                  {/* Soft outer bioluminescent aura */}
                   <View
+                    pointerEvents="none"
                     style={{
                       position: 'absolute',
-                      top: Math.max(2, diameter * 0.16),
-                      left: Math.max(2.5, diameter * 0.2),
-                      width: Math.max(4, diameter * 0.34),
-                      height: Math.max(2.5, diameter * 0.2),
-                      borderRadius: 999,
-                      backgroundColor: 'rgba(255, 255, 255, 0.78)',
-                      transform: [{ rotate: '-28deg' }],
+                      width: glowSize,
+                      height: glowSize,
+                      borderRadius: glowSize / 2,
+                      backgroundColor: node.colorHex,
+                      opacity: 0.24,
                     }}
                   />
-                  {diameter >= 26 && (
-                    <Text
-                      numberOfLines={1}
+                  {/* Translucent glossy droplet bubble */}
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      width: diameter,
+                      height: diameter,
+                      borderRadius: diameter / 2,
+                      backgroundColor: node.colorHex,
+                      borderWidth: 1.5,
+                      borderColor: 'rgba(255, 255, 255, 0.78)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: 0.92,
+                    }}
+                  >
+                    {/* Specular highlight glint */}
+                    <View
                       style={{
-                        fontFamily: FONT_FAMILY.extrabold,
-                        fontSize: 7.5,
-                        color: '#03131E',
-                        marginTop: 2,
-                        ...TABULAR_NUMS,
+                        position: 'absolute',
+                        top: Math.max(2, diameter * 0.16),
+                        left: Math.max(2.5, diameter * 0.2),
+                        width: Math.max(4, diameter * 0.34),
+                        height: Math.max(2.5, diameter * 0.2),
+                        borderRadius: 999,
+                        backgroundColor: 'rgba(255, 255, 255, 0.78)',
+                        transform: [{ rotate: '-28deg' }],
                       }}
-                    >
-                      {formatVolumeCompact(node.log.rawVolumeMl, unit)}
-                    </Text>
-                  )}
-                </View>
-              </Pressable>
-            );
-          })}
+                    />
+                    {diameter >= 26 && (
+                      <Text
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.2}
+                        style={{
+                          fontFamily: FONT_FAMILY.extrabold,
+                          fontSize: 7.5,
+                          color: '#03131E',
+                          marginTop: 2,
+                          ...TABULAR_NUMS,
+                        }}
+                      >
+                        {formatVolumeCompact(node.log.rawVolumeMl, unit)}
+                      </Text>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
       </View>
 
-      {/* Bottom milestone labels */}
+      {/* Bottom milestone labels & compact window targets */}
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'flex-start',
           justifyContent: 'space-between',
-          marginTop: 2,
+          marginTop: 3,
           paddingHorizontal: 2,
+          gap: 4,
         }}
       >
         {layout.milestones.map((milestone, idx) => {
           const isFirst = idx === 0;
           const isLast = idx === layout.milestones.length - 1 || milestone.isCutoff;
+          const isActive = Boolean(milestone.isActive);
+          let targetLabel: string | null = null;
+          let targetColor = 'rgba(207, 250, 254, 0.56)';
+
+          if (!milestone.isCutoff && milestone.targetMl !== undefined) {
+            if (milestone.status === 'met') {
+              targetLabel = '✓';
+              targetColor = '#5EEAD4';
+            } else if (milestone.status === 'active') {
+              const leftMl = milestone.remainingMl ?? Math.max(0, milestone.targetMl - (milestone.consumedMl ?? 0));
+              targetLabel = leftMl > 0 ? `${formatVolumeCompact(leftMl, unit)} left` : '✓';
+              targetColor = leftMl > 0 ? '#67E8F9' : '#5EEAD4';
+            } else {
+              targetLabel = formatVolumeCompact(milestone.targetMl, unit);
+              targetColor = 'rgba(207, 250, 254, 0.54)';
+            }
+          }
+
           return (
             <View
               key={milestone.key}
+              accessibilityLabel={
+                !milestone.isCutoff && milestone.targetMl !== undefined
+                  ? `${milestone.label} at ${milestone.clockLabel}, ${
+                      milestone.status === 'met'
+                        ? 'target met'
+                        : milestone.status === 'active'
+                          ? `${formatVolumeCompact(milestone.remainingMl ?? 0, unit)} remaining`
+                          : `target ${formatVolumeCompact(milestone.targetMl, unit)}`
+                    }`
+                  : `${milestone.label} at ${milestone.clockLabel}`
+              }
               style={{
                 flex: isFirst || isLast ? undefined : 1,
                 alignItems: isFirst ? 'flex-start' : isLast ? 'flex-end' : 'center',
+                paddingHorizontal: isActive ? 6 : 2,
+                paddingVertical: 3,
+                borderRadius: 9,
+                backgroundColor: isActive ? 'rgba(34, 211, 238, 0.12)' : 'transparent',
+                borderWidth: isActive ? 1 : 0,
+                borderColor: isActive ? 'rgba(103, 232, 249, 0.28)' : 'transparent',
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                 {milestone.isCutoff && <Moon size={9.5} color="#C4B5FD" />}
                 <Text
                   numberOfLines={1}
+                  maxFontSizeMultiplier={1.3}
                   style={{
                     fontFamily: FONT_FAMILY.bold,
                     fontSize: 9.5,
-                    color: milestone.isCutoff ? '#DDD6FE' : '#CFFAFE',
+                    color: milestone.isCutoff
+                      ? '#DDD6FE'
+                      : isActive
+                        ? '#67E8F9'
+                        : '#CFFAFE',
                     ...TABULAR_NUMS,
                   }}
                 >
@@ -355,17 +402,35 @@ export function GraphicalTimelineTracker({
               </View>
               <Text
                 numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
                 style={{
-                  fontFamily: FONT_FAMILY.medium,
+                  fontFamily: isActive ? FONT_FAMILY.semibold : FONT_FAMILY.medium,
                   fontSize: 8.5,
                   color: milestone.isCutoff
                     ? 'rgba(196, 181, 253, 0.78)'
-                    : 'rgba(207, 250, 254, 0.56)',
+                    : isActive
+                      ? '#A5F3FC'
+                      : 'rgba(207, 250, 254, 0.56)',
                   marginTop: 1,
                 }}
               >
                 {milestone.isCutoff ? 'Cutoff' : milestone.label}
               </Text>
+              {targetLabel !== null && (
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.3}
+                  style={{
+                    fontFamily: isActive || milestone.status === 'met' ? FONT_FAMILY.bold : FONT_FAMILY.medium,
+                    fontSize: 8.5,
+                    color: targetColor,
+                    marginTop: 1,
+                    ...TABULAR_NUMS,
+                  }}
+                >
+                  {targetLabel}
+                </Text>
+              )}
             </View>
           );
         })}

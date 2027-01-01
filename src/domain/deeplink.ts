@@ -41,6 +41,19 @@ export function parseHydraDeepLink(url: string): HydraDeepLinkAction | null {
   const queryPart = questionIdx >= 0 ? beforeHash.slice(questionIdx + 1) : '';
   const normalizedPath = pathPart.toLowerCase().replace(/\/+$/, '');
 
+  const isCustomSchemeHistory =
+    normalizedPath === 'hydrapace://history' || normalizedPath.startsWith('hydrapace://history/');
+  const isExpoPathHistory =
+    normalizedPath.endsWith('/history') &&
+    (normalizedPath.startsWith('exp://') ||
+      normalizedPath.startsWith('exps://') ||
+      normalizedPath.startsWith('http://') ||
+      normalizedPath.startsWith('https://'));
+
+  if (isCustomSchemeHistory || isExpoPathHistory) {
+    return { type: 'history' };
+  }
+
   const isCustomSchemeLog =
     normalizedPath === 'hydrapace://log' || normalizedPath.startsWith('hydrapace://log/');
   const isExpoPathLog =

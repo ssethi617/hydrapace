@@ -6,3 +6,4 @@ export * from './purchases';
 export * from './audio';
 export * from './motion';
 export * from './widgetBridge';
+export * from './backup';

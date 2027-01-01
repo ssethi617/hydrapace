@@ -1,8 +1,8 @@
 import type {
   BackoffState,
   ContainerPreset,
-  DailyCheckin,
   DrinkLog,
+  HydraBackupPayloadV1,
   PacingWindowName,
   ReminderReason,
   UserProfile,
@@ -24,10 +24,9 @@ export interface HydraRepository {
   updateDrinkLog(log: DrinkLog): Promise<DrinkLog>;
   deleteDrinkLog(id: string): Promise<void>;
   setDrinkLogExternalSyncId(id: string, externalSyncId: string): Promise<void>;
-  listDailyCheckins(sinceDate?: string): Promise<DailyCheckin[]>;
-  upsertDailyCheckin(checkin: DailyCheckin): Promise<DailyCheckin>;
   getReminderState(): Promise<ReminderStateRecord>;
   saveReminderState(state: ReminderStateRecord): Promise<ReminderStateRecord>;
+  replaceAllFromBackup(payload: HydraBackupPayloadV1): Promise<void>;
   clearAllData(): Promise<void>;
 }
 

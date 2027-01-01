@@ -26,11 +26,12 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
-import type { AquariumState } from '@/domain';
+import type { AquariumState, TankTheme } from '@/domain';
 import { triggerRippleHaptic } from '@/native/audio';
 import { useHydraTheme } from '@/theme';
 import { AquariumCreatures } from './AquariumCreatures';
 import { BeverageEffectLayer, type BeverageEffectEvent } from './BeverageEffectLayer';
+import { GlacierCubesLayer } from './GlacierCubesLayer';
 import { WaterSurfaceCanvas, type WaterRippleEvent } from './WaterSurfaceCanvas';
 
 export interface BioluminescentAquariumProps {
@@ -43,6 +44,8 @@ export interface BioluminescentAquariumProps {
   currentDirection: -1 | 0 | 1;
   effectEvent: BeverageEffectEvent | null;
   onWaterTap?: () => void;
+  tankTheme?: TankTheme;
+  reducedMotion?: boolean;
 }
 
 interface AmbientParticleSeed {
@@ -106,18 +109,28 @@ function AmbientParticle({
   height,
   isSleepMode,
   isShadowed,
+  tintColor,
+  strokeColor,
+  reducedMotion,
 }: {
   seed: AmbientParticleSeed;
   width: number;
   height: number;
   isSleepMode: boolean;
   isShadowed: boolean;
+  tintColor: string;
+  strokeColor: string;
+  reducedMotion: boolean;
 }) {
-  const progress = useSharedValue(0);
+  const progress = useSharedValue(reducedMotion ? 0.5 : 0);
 
   useEffect(() => {
-    const duration = isSleepMode ? Math.round(seed.durationMs * 1.9) : seed.durationMs;
     cancelAnimation(progress);
+    if (reducedMotion) {
+      progress.value = 0.5;
+      return;
+    }
+    const duration = isSleepMode ? Math.round(seed.durationMs * 1.9) : seed.durationMs;
     progress.value = 0;
     progress.value = withDelay(
       seed.delayMs,
@@ -128,17 +141,17 @@ function AmbientParticle({
       )
     );
     return () => cancelAnimation(progress);
-  }, [isSleepMode, progress, seed.delayMs, seed.durationMs]);
+  }, [isSleepMode, progress, reducedMotion, seed.delayMs, seed.durationMs]);
 
   const animStyle = useAnimatedStyle(() => {
     const p = progress.value;
     const modeScale = isSleepMode ? 0.38 : isShadowed ? 0.55 : 1;
     const envelope = p < 0.16 ? p / 0.16 : p > 0.82 ? (1 - p) / 0.18 : 1;
     return {
-      opacity: envelope * seed.opacity * modeScale,
+      opacity: envelope * seed.opacity * modeScale * (reducedMotion ? 0.65 : 1),
       transform: [
         { translateX: Math.sin(p * Math.PI * 2) * seed.driftX },
-        { translateY: -p * seed.risePx },
+        { translateY: -p * seed.risePx * (reducedMotion ? 0.45 : 1) },
       ],
     };
   });
@@ -165,9 +178,9 @@ function AmbientParticle({
               cx={box / 2}
               cy={box / 2}
               r={seed.radius}
-              fill="#67E8F9"
+              fill={tintColor}
               fillOpacity={0.14}
-              stroke="#A5F3FC"
+              stroke={strokeColor}
               strokeWidth={0.8}
               strokeOpacity={0.75}
             />
@@ -175,7 +188,7 @@ function AmbientParticle({
               cx={box / 2 - seed.radius * 0.32}
               cy={box / 2 - seed.radius * 0.32}
               r={Math.max(0.65, seed.radius * 0.25)}
-              fill="#ECFEFF"
+              fill="#F8FAFC"
               fillOpacity={0.85}
             />
           </>
@@ -184,7 +197,7 @@ function AmbientParticle({
             cx={box / 2}
             cy={box / 2}
             r={seed.radius}
-            fill="#67E8F9"
+            fill={tintColor}
             fillOpacity={0.88}
           />
         )}
@@ -198,22 +211,34 @@ function LightShaftsLayer({
   height,
   beamOpacity,
   isSleepMode,
+  primaryColor,
+  secondaryColor,
+  deepColor,
+  reducedMotion,
 }: {
   width: number;
   height: number;
   beamOpacity: number;
   isSleepMode: boolean;
+  primaryColor: string;
+  secondaryColor: string;
+  deepColor: string;
+  reducedMotion: boolean;
 }) {
-  const breatheSV = useSharedValue(0);
+  const breatheSV = useSharedValue(0.5);
   const opacitySV = useSharedValue(beamOpacity);
 
   useEffect(() => {
-    opacitySV.value = withTiming(beamOpacity, { duration: 1000 });
-  }, [beamOpacity, opacitySV]);
+    opacitySV.value = reducedMotion ? beamOpacity : withTiming(beamOpacity, { duration: 1000 });
+  }, [beamOpacity, opacitySV, reducedMotion]);
 
   useEffect(() => {
-    const duration = isSleepMode ? 11000 : 6200;
     cancelAnimation(breatheSV);
+    if (reducedMotion) {
+      breatheSV.value = 0.5;
+      return;
+    }
+    const duration = isSleepMode ? 11000 : 6200;
     breatheSV.value = 0;
     breatheSV.value = withRepeat(
       withSequence(
@@ -224,7 +249,7 @@ function LightShaftsLayer({
       false
     );
     return () => cancelAnimation(breatheSV);
-  }, [breatheSV, isSleepMode]);
+  }, [breatheSV, isSleepMode, reducedMotion]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: opacitySV.value * (0.78 + breatheSV.value * 0.28),
@@ -253,14 +278,14 @@ function LightShaftsLayer({
       >
         <Defs>
           <SvgLinearGradient id="shaftGradA" x1="0.2" y1="0" x2="0.6" y2="1">
-            <Stop offset="0%" stopColor="#67E8F9" stopOpacity={0.55} />
-            <Stop offset="48%" stopColor="#22D3EE" stopOpacity={0.18} />
-            <Stop offset="100%" stopColor="#0891B2" stopOpacity={0} />
+            <Stop offset="0%" stopColor={primaryColor} stopOpacity={0.55} />
+            <Stop offset="48%" stopColor={secondaryColor} stopOpacity={0.18} />
+            <Stop offset="100%" stopColor={deepColor} stopOpacity={0} />
           </SvgLinearGradient>
           <SvgLinearGradient id="shaftGradB" x1="0.1" y1="0" x2="0.7" y2="1">
-            <Stop offset="0%" stopColor="#A5F3FC" stopOpacity={0.42} />
-            <Stop offset="55%" stopColor="#0891B2" stopOpacity={0.12} />
-            <Stop offset="100%" stopColor="#041C32" stopOpacity={0} />
+            <Stop offset="0%" stopColor="#F0F9FF" stopOpacity={0.34} />
+            <Stop offset="55%" stopColor={secondaryColor} stopOpacity={0.12} />
+            <Stop offset="100%" stopColor={deepColor} stopOpacity={0} />
           </SvgLinearGradient>
         </Defs>
 
@@ -321,6 +346,8 @@ export function BioluminescentAquarium({
   currentDirection,
   effectEvent,
   onWaterTap,
+  tankTheme = 'reef',
+  reducedMotion = false,
 }: BioluminescentAquariumProps) {
   const { colors } = useHydraTheme();
   const [rippleEvent, setRippleEvent] = useState<WaterRippleEvent | null>(null);
@@ -345,9 +372,45 @@ export function BioluminescentAquarium({
     [onWaterTap, safeHeight, safeWidth, waterTopY]
   );
 
-  const skyColors: readonly [string, string] = aquariumState.isSleepMode
-    ? [colors.aquariumSleepDeep, colors.aquariumSleepTop]
-    : [colors.aquariumSkyTop, colors.aquariumSkyBottom];
+  const themePalette =
+    tankTheme === 'glacier'
+      ? {
+          skyTop: aquariumState.isSleepMode ? '#051324' : '#081D36',
+          skyBottom: aquariumState.isSleepMode ? '#0B2B45' : '#123A5C',
+          glowStop: '#7DD3FC',
+          moteFill: '#E0F2FE',
+          particleFill: '#BAE6FD',
+          particleStroke: '#E0F2FE',
+          shaftPrimary: '#BAE6FD',
+          shaftSecondary: '#38BDF8',
+          shaftDeep: '#071D33',
+          bg: '#051324',
+        }
+      : tankTheme === 'zen'
+      ? {
+          skyTop: aquariumState.isSleepMode ? '#061519' : '#0B242B',
+          skyBottom: aquariumState.isSleepMode ? '#0C2D32' : '#123B40',
+          glowStop: '#2DD4BF',
+          moteFill: '#CCFBF1',
+          particleFill: '#5EEAD4',
+          particleStroke: '#99F6E4',
+          shaftPrimary: '#99F6E4',
+          shaftSecondary: '#2DD4BF',
+          shaftDeep: '#061519',
+          bg: '#061519',
+        }
+      : {
+          skyTop: aquariumState.isSleepMode ? colors.aquariumSleepDeep : colors.aquariumSkyTop,
+          skyBottom: aquariumState.isSleepMode ? colors.aquariumSleepTop : colors.aquariumSkyBottom,
+          glowStop: colors.aquariumWaterTop,
+          moteFill: '#CFFAFE',
+          particleFill: '#67E8F9',
+          particleStroke: '#A5F3FC',
+          shaftPrimary: '#67E8F9',
+          shaftSecondary: '#22D3EE',
+          shaftDeep: '#0891B2',
+          bg: colors.aquariumSleepDeep,
+        };
 
   return (
     <View
@@ -358,29 +421,29 @@ export function BioluminescentAquarium({
         right: 0,
         bottom: 0,
         overflow: 'hidden',
-        backgroundColor: colors.aquariumSleepDeep,
+        backgroundColor: themePalette.bg,
       }}
     >
-      {/* Full-bleed midnight sky gradient */}
+      {/* Full-bleed themed sky gradient */}
       <LinearGradient
         pointerEvents="none"
-        colors={skyColors}
+        colors={[themePalette.skyTop, themePalette.skyBottom]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
 
-      {/* Ambient deep-indigo bokeh motes & subtle upper twilight glow */}
+      {/* Ambient upper bokeh motes & twilight glow */}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Svg width={safeWidth} height={safeHeight * 0.55} viewBox={`0 0 ${safeWidth} ${safeHeight * 0.55}`}>
           <Defs>
             <RadialGradient id="upperAmbientGlow" cx="50%" cy="62%" rx="68%" ry="48%">
               <Stop
                 offset="0%"
-                stopColor={colors.aquariumWaterTop}
+                stopColor={themePalette.glowStop}
                 stopOpacity={aquariumState.isSleepMode ? 0.1 : aquariumState.isShadowed ? 0.16 : 0.28}
               />
-              <Stop offset="100%" stopColor={colors.aquariumSkyTop} stopOpacity={0} />
+              <Stop offset="100%" stopColor={themePalette.skyTop} stopOpacity={0} />
             </RadialGradient>
           </Defs>
           <Rect x={0} y={0} width={safeWidth} height={safeHeight * 0.55} fill="url(#upperAmbientGlow)" />
@@ -390,7 +453,7 @@ export function BioluminescentAquarium({
               cx={mote.xRatio * safeWidth}
               cy={mote.yRatio * safeHeight}
               r={mote.radius}
-              fill="#CFFAFE"
+              fill={themePalette.moteFill}
               fillOpacity={aquariumState.isSleepMode ? mote.opacity * 0.55 : mote.opacity}
             />
           ))}
@@ -403,6 +466,10 @@ export function BioluminescentAquarium({
         height={safeHeight}
         beamOpacity={aquariumState.lightBeamOpacity}
         isSleepMode={aquariumState.isSleepMode}
+        primaryColor={themePalette.shaftPrimary}
+        secondaryColor={themePalette.shaftSecondary}
+        deepColor={themePalette.shaftDeep}
+        reducedMotion={reducedMotion}
       />
 
       {/* Dual undulating SVG waves, caustics, pouring stream, splash crown & tap ripples */}
@@ -416,6 +483,8 @@ export function BioluminescentAquarium({
         isSleepMode={aquariumState.isSleepMode}
         isShadowed={aquariumState.isShadowed}
         rippleEvent={rippleEvent}
+        tankTheme={tankTheme}
+        reducedMotion={reducedMotion}
       />
 
       {/* Deterministic floating micro-particles & rising ambient bubbles */}
@@ -428,19 +497,40 @@ export function BioluminescentAquarium({
             height={safeHeight}
             isSleepMode={aquariumState.isSleepMode}
             isShadowed={aquariumState.isShadowed}
+            tintColor={themePalette.particleFill}
+            strokeColor={themePalette.particleStroke}
+            reducedMotion={reducedMotion}
           />
         ))}
       </View>
 
-      {/* Interactive bioluminescent swimming creatures */}
-      <AquariumCreatures
-        width={safeWidth}
-        height={safeHeight}
-        aquariumState={aquariumState}
-        isPouring={isPouring}
-        currentDirection={currentDirection}
-        rippleEvent={rippleEvent}
-      />
+      {/* Theme-matched hero living layer: Reef fish | Glacier ice cubes | Zen pure water */}
+      {tankTheme === 'reef' ? (
+        <AquariumCreatures
+          width={safeWidth}
+          height={safeHeight}
+          aquariumState={aquariumState}
+          isPouring={isPouring}
+          currentDirection={currentDirection}
+          rippleEvent={rippleEvent}
+          reducedMotion={reducedMotion}
+        />
+      ) : tankTheme === 'glacier' ? (
+        <GlacierCubesLayer
+          width={safeWidth}
+          height={safeHeight}
+          waterLevelRatio={aquariumState.waterLevelRatio}
+          previewBoostRatio={previewBoostRatio}
+          tiltSlopeRad={tiltSlopeRad}
+          currentStreak={aquariumState.nextUnlock ? aquariumState.nextUnlock.targetStreakDays - aquariumState.nextUnlock.daysRemaining : 30}
+          percentComplete={aquariumState.percentComplete}
+          isPouring={isPouring}
+          isSleepMode={aquariumState.isSleepMode}
+          isShadowed={aquariumState.isShadowed}
+          rippleEvent={rippleEvent}
+          reducedMotion={reducedMotion}
+        />
+      ) : null}
 
       {/* Transient beverage-specific pour VFX */}
       <BeverageEffectLayer

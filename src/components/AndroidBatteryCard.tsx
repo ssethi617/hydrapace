@@ -4,34 +4,39 @@ import { Pressable, Text, View } from 'react-native';
 import type { AndroidAlarmDiagnostics } from '@/native';
 import { FONT_FAMILY, useHydraTheme } from '@/theme';
 
+export interface AndroidBatteryCardProps {
+  diagnostics: AndroidAlarmDiagnostics | null;
+  onGrantExactAlarm: () => void;
+  onGrantBattery: () => void;
+}
+
 export function AndroidBatteryCard({
   diagnostics,
-  onFixExactAlarm,
-  onFixBattery,
-}: {
-  diagnostics: AndroidAlarmDiagnostics | null;
-  onFixExactAlarm: () => void;
-  onFixBattery: () => void;
-}) {
+  onGrantExactAlarm,
+  onGrantBattery,
+}: AndroidBatteryCardProps) {
   const { colors } = useHydraTheme();
 
   const items = [
     {
-      label: 'SCHEDULE_EXACT_ALARM permission',
-      detail: 'Exact wake-time alarms instead of delayed polling',
+      label: 'Exact Alarms',
+      detail: 'Delivers sips on time instead of delaying them',
       ok: diagnostics?.exactAlarmAllowed ?? true,
-      action: onFixExactAlarm,
+      actionLabel: 'Grant',
+      action: onGrantExactAlarm,
     },
     {
-      label: 'Battery optimization exempted',
-      detail: 'Prevents OEM task killers from silencing reminders',
+      label: 'Battery Optimization',
+      detail: 'Stops Android from silencing reminders in sleep',
       ok: diagnostics?.batteryOptimizationIgnored ?? true,
-      action: onFixBattery,
+      actionLabel: 'Enable',
+      action: onGrantBattery,
     },
     {
-      label: 'RECEIVE_BOOT_COMPLETED receiver',
-      detail: 'Automatically restores alarms after device reboot',
+      label: 'Reboot Recovery',
+      detail: 'Restores your schedule after restarting your phone',
       ok: diagnostics?.bootReceiverRegistered ?? true,
+      actionLabel: 'Enable',
       action: undefined,
     },
   ];
@@ -44,11 +49,14 @@ export function AndroidBatteryCard({
         padding: 15,
         borderWidth: 1,
         borderColor: colors.border,
-        gap: 10,
+        gap: 11,
       }}
     >
-      <Text style={{ fontFamily: FONT_FAMILY.bold, fontSize: 13, color: colors.ink }}>
-        Bulletproof Reminder Diagnostic (Android)
+      <Text
+        maxFontSizeMultiplier={1.3}
+        style={{ fontFamily: FONT_FAMILY.bold, fontSize: 13.5, color: colors.ink }}
+      >
+        Reminder Reliability (Android)
       </Text>
       {items.map((item) => (
         <View
@@ -58,7 +66,7 @@ export function AndroidBatteryCard({
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            paddingVertical: 4,
+            paddingVertical: 3,
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
@@ -67,30 +75,64 @@ export function AndroidBatteryCard({
             ) : (
               <ShieldAlert size={18} color={colors.warning} />
             )}
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 12.5, color: colors.ink }}>
+            <View style={{ flex: 1, gap: 1 }}>
+              <Text
+                maxFontSizeMultiplier={1.3}
+                style={{ fontFamily: FONT_FAMILY.semibold, fontSize: 12.5, color: colors.ink }}
+              >
                 {item.label}
               </Text>
-              <Text style={{ fontFamily: FONT_FAMILY.medium, fontSize: 11, color: colors.inkSecondary }}>
+              <Text
+                maxFontSizeMultiplier={1.3}
+                style={{ fontFamily: FONT_FAMILY.medium, fontSize: 11.5, color: colors.inkSecondary }}
+              >
                 {item.detail}
               </Text>
             </View>
           </View>
-          {!item.ok && item.action && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={item.action}
+          {item.ok ? (
+            <View
               style={{
-                backgroundColor: colors.primarySoft,
+                backgroundColor: colors.accentTealSoft,
                 paddingHorizontal: 10,
-                paddingVertical: 6,
-                borderRadius: 10,
+                paddingVertical: 5,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: 'rgba(45, 212, 191, 0.35)',
               }}
             >
-              <Text style={{ fontFamily: FONT_FAMILY.bold, fontSize: 11, color: colors.primary }}>
-                Fix
+              <Text
+                maxFontSizeMultiplier={1.25}
+                style={{ fontFamily: FONT_FAMILY.bold, fontSize: 11, color: colors.accentTeal }}
+              >
+                Granted
               </Text>
-            </Pressable>
+            </View>
+          ) : (
+            item.action && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${item.actionLabel} ${item.label}`}
+                onPress={item.action}
+                style={({ pressed }) => ({
+                  backgroundColor: pressed ? 'rgba(34, 211, 238, 0.28)' : colors.primarySoft,
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 10,
+                  minHeight: 34,
+                  justifyContent: 'center',
+                  borderWidth: 1,
+                  borderColor: 'rgba(34, 211, 238, 0.32)',
+                })}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.25}
+                  style={{ fontFamily: FONT_FAMILY.bold, fontSize: 11.5, color: colors.primary }}
+                >
+                  {item.actionLabel}
+                </Text>
+              </Pressable>
+            )
           )}
         </View>
       ))}

@@ -38,5 +38,6 @@ export function buildWidgetSnapshot(params: {
     streakDays: safeStreak,
     isSleepMode: pacing.phase === 'cutoff' || pacing.phase === 'sleep',
     fishTier: resolveFishTier(safeStreak),
+    tankTheme: profile.tankTheme,
   };
 }

@@ -1,4 +1,7 @@
-import { buildAquariumNotificationCopy } from '@/domain/notificationsCopy';
+import {
+  buildAquariumNotificationCopy,
+  buildEndOfDaySummaryCopy,
+} from '@/domain/notificationsCopy';
 
 describe('aquarium notification copy builder', () => {
   it('builds morning, afternoon, evening, and fallback aquarium copy', () => {
@@ -50,5 +53,29 @@ describe('aquarium notification copy builder', () => {
       cutoffTime: '00:00',
     });
     expect(midnightFallback.body).toContain('12 AM');
+  });
+
+  it('builds end-of-day summary copy encouraging users to view History', () => {
+    const met = buildEndOfDaySummaryCopy({
+      consumedEffectiveMl: 2600,
+      totalGoalMl: 2500,
+      unit: 'ml',
+      streakDays: 5,
+    });
+    expect(met.title).toContain('Evening Reef Recap');
+    expect(met.body).toContain('2.6L / 2.5L');
+    expect(met.body).toContain('5-day streak');
+    expect(met.body).toContain('History');
+
+    const partial = buildEndOfDaySummaryCopy({
+      consumedEffectiveMl: -100,
+      totalGoalMl: 2000,
+      unit: 'oz',
+      streakDays: 0,
+    });
+    expect(partial.title).toBe('Daily Hydration Summary');
+    expect(partial.body).toContain('0oz / 68oz');
+    expect(partial.body).not.toContain('streak');
+    expect(partial.body).toContain('History');
   });
 });

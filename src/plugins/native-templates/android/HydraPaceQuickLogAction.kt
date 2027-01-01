@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.updateAll
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,7 +31,7 @@ class HydraPaceQuickLogAction : ActionCallback {
             JSONObject()
         }
 
-        val state = parseWidgetSnapshotJson(rawSnapshot)
+        val state = resolveLiveWidgetState(context, rawSnapshot)
         val rawVolumeMl = state.primaryContainerMl
         val id = "widget-${System.currentTimeMillis()}-${(1000..9999).random()}"
         val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
@@ -86,12 +87,13 @@ class HydraPaceQuickLogAction : ActionCallback {
             put("isSleepMode", state.isSleepMode)
             put("streakDays", state.streakDays)
             put("fishTier", state.fishTier)
+            put("tankTheme", state.tankTheme)
         }
 
         editor.putString(WIDGET_SNAPSHOT_KEY, snapshotJson.toString())
         editor.commit()
 
-        HydraPaceGlanceWidget().update(context, glanceId)
+        HydraPaceGlanceWidget().updateAll(context)
     }
 
     private fun insertDrinkLogIntoSqlite(

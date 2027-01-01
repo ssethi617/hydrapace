@@ -1,15 +1,15 @@
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  Battery,
-  BatteryCharging,
-  BatteryLow,
   CheckCircle2,
   Clock,
+  Droplets,
   Flame,
   Lock,
   Shield,
+  Snowflake,
   Sparkles,
+  Waves,
   X,
 } from 'lucide-react-native';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -17,20 +17,20 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import type {
   AquariumSpecies,
   AquariumState,
-  EnergyLevel,
   StreakEvaluation,
+  TankTheme,
 } from '@/domain';
 import { FONT_FAMILY, TABULAR_NUMS, useHydraTheme } from '@/theme';
 import { CreatureArtwork } from './AquariumCreatures';
+import { computeGlacierCubeCount } from './GlacierCubesLayer';
 
 export interface ReefInfoSheetProps {
   visible: boolean;
   onClose: () => void;
   streak: StreakEvaluation;
   aquariumState: AquariumState;
-  selectedEnergy: EnergyLevel | null;
   cutoffTimeLabel: string;
-  onSelectEnergy: (level: EnergyLevel) => void;
+  tankTheme?: TankTheme;
 }
 
 interface VisitorRowSpec {
@@ -43,11 +43,19 @@ interface VisitorRowSpec {
   previewHeight: number;
 }
 
+interface MilestoneRowSpec {
+  key: string;
+  title: string;
+  subtitle: string;
+  unlockDay: number;
+  icon: 'snowflake' | 'sparkles' | 'droplets' | 'waves';
+}
+
 const VISITOR_COLLECTION: ReadonlyArray<VisitorRowSpec> = [
   {
     key: 'base-koi-tetras',
     title: 'Base Koi & Tetras',
-    subtitle: 'Cyan-Gold Koi and two neon tetras drift with your day',
+    subtitle: 'Your daily featured visitor and two neon tetras drift with your day',
     unlockDay: 0,
     species: 'cyan_gold_koi',
     previewWidth: 52,
@@ -91,22 +99,152 @@ const VISITOR_COLLECTION: ReadonlyArray<VisitorRowSpec> = [
   },
 ];
 
-const ENERGY_OPTIONS: ReadonlyArray<{ value: EnergyLevel; label: string }> = [
-  { value: 'low', label: 'Low' },
-  { value: 'ok', label: 'OK' },
-  { value: 'high', label: 'High' },
+const GLACIER_MILESTONES: ReadonlyArray<MilestoneRowSpec> = [
+  {
+    key: 'glacier-base',
+    title: 'Base Trio · 3 Ice Cubes',
+    subtitle: 'Three frosted glass cubes buoy gently at the chilled waterline',
+    unlockDay: 0,
+    icon: 'snowflake',
+  },
+  {
+    key: 'glacier-day-3',
+    title: 'Day 3 · Hydration Prism',
+    subtitle: 'Extra crystal facets catch specular glints as your water rises',
+    unlockDay: 3,
+    icon: 'sparkles',
+  },
+  {
+    key: 'glacier-day-7',
+    title: 'Day 7 · Frost Drift Cube',
+    subtitle: 'A deeper background prism widens the floating glacial cluster',
+    unlockDay: 7,
+    icon: 'snowflake',
+  },
+  {
+    key: 'glacier-day-14',
+    title: 'Day 14 · Arctic Cluster',
+    subtitle: 'Six translucent cubes chime and bob smoothly with each pour',
+    unlockDay: 14,
+    icon: 'sparkles',
+  },
+  {
+    key: 'glacier-day-30',
+    title: 'Day 30 · Crown Glacier',
+    subtitle: 'The full seven-cube frosted glass formation crowns your tank',
+    unlockDay: 30,
+    icon: 'snowflake',
+  },
 ];
+
+const ZEN_MILESTONES: ReadonlyArray<MilestoneRowSpec> = [
+  {
+    key: 'zen-base',
+    title: 'Pure Still Surface',
+    subtitle: 'Calm jade-teal water, soft light shafts, and responsive ripples',
+    unlockDay: 0,
+    icon: 'waves',
+  },
+  {
+    key: 'zen-day-3',
+    title: 'Day 3 · Steady Rhythm',
+    subtitle: 'Consistent pours keep your morning, afternoon, and evening balanced',
+    unlockDay: 3,
+    icon: 'droplets',
+  },
+  {
+    key: 'zen-day-7',
+    title: 'Day 7 · First Shield Earned',
+    subtitle: 'Earn a streak freeze to protect your calm pace on busy days',
+    unlockDay: 7,
+    icon: 'sparkles',
+  },
+  {
+    key: 'zen-day-14',
+    title: 'Day 14 · Deep Jade Clarity',
+    subtitle: 'Two weeks of mindful, pressure-free hydration rhythm',
+    unlockDay: 14,
+    icon: 'waves',
+  },
+  {
+    key: 'zen-day-30',
+    title: 'Day 30 · Serene Balance',
+    subtitle: 'A full month of quiet consistency anchored by gentle ripples',
+    unlockDay: 30,
+    icon: 'droplets',
+  },
+];
+
+function renderMilestoneIcon(icon: MilestoneRowSpec['icon'], color: string) {
+  switch (icon) {
+    case 'snowflake':
+      return <Snowflake size={19} color={color} />;
+    case 'sparkles':
+      return <Sparkles size={19} color={color} />;
+    case 'droplets':
+      return <Droplets size={19} color={color} />;
+    case 'waves':
+      return <Waves size={19} color={color} />;
+  }
+}
 
 export function ReefInfoSheet({
   visible,
   onClose,
   streak,
   aquariumState,
-  selectedEnergy,
-  cutoffTimeLabel,
-  onSelectEnergy,
+  tankTheme = 'reef',
 }: ReefInfoSheetProps) {
   const { colors } = useHydraTheme();
+
+  const cubeCount = computeGlacierCubeCount(streak.currentStreak, aquariumState.percentComplete);
+
+  const sheetTitle =
+    tankTheme === 'glacier'
+      ? 'Glacier Glass'
+      : tankTheme === 'zen'
+      ? 'Pure Zen'
+      : 'Bioluminescent Reef';
+
+  const sheetSubtitle = aquariumState.isSleepMode
+    ? 'Resting softly in bedtime twilight'
+    : aquariumState.isShadowed
+    ? 'Quiet shadow mode — ready to brighten on your next pour'
+    : tankTheme === 'glacier'
+    ? `${cubeCount} frosted ice cubes drifting at the waterline`
+    : tankTheme === 'zen'
+    ? 'Pure living water, calm caustics & gentle ripples'
+    : `${aquariumState.creatures.length} luminous visitors swimming today`;
+
+  const sectionTitle =
+    tankTheme === 'glacier'
+      ? 'Ice Cube Streak Milestones'
+      : tankTheme === 'zen'
+      ? 'Calm Streak & Ripple Milestones'
+      : 'Bioluminescent Visitor Collection';
+
+  const accentBorder =
+    tankTheme === 'glacier'
+      ? 'rgba(186, 230, 253, 0.3)'
+      : tankTheme === 'zen'
+      ? 'rgba(94, 234, 212, 0.28)'
+      : 'rgba(103, 232, 249, 0.28)';
+
+  const accentColor =
+    tankTheme === 'glacier'
+      ? '#BAE6FD'
+      : tankTheme === 'zen'
+      ? '#5EEAD4'
+      : colors.aquariumCrest;
+
+  const philosophyText =
+    tankTheme === 'glacier'
+      ? 'If a streak pauses, your frost never breaks — the glass dims peacefully and sparkles back the moment you pour again.'
+      : tankTheme === 'zen'
+      ? 'If a streak pauses, the water simply rests in quiet mist and brightens gently with your very next sip.'
+      : 'If a streak pauses, your fish never die — they rest in deeper shadows and brighten the moment you pour again.';
+
+  const milestones = tankTheme === 'glacier' ? GLACIER_MILESTONES : ZEN_MILESTONES;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -118,7 +256,7 @@ export function ReefInfoSheet({
           alignItems: 'center',
         }}
       >
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss reef sheet" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss tank sheet" />
 
         <View
           style={{
@@ -128,7 +266,7 @@ export function ReefInfoSheet({
             borderTopLeftRadius: 28,
             borderTopRightRadius: 28,
             borderWidth: 1,
-            borderColor: 'rgba(103, 232, 249, 0.28)',
+            borderColor: accentBorder,
             backgroundColor: 'rgba(5, 16, 30, 0.94)',
             paddingTop: 12,
             paddingBottom: 20,
@@ -172,7 +310,7 @@ export function ReefInfoSheet({
                   color: '#ECFEFF',
                 }}
               >
-                Bioluminescent Reef
+                {sheetTitle}
               </Text>
               <Text
                 style={{
@@ -182,16 +320,12 @@ export function ReefInfoSheet({
                   marginTop: 2,
                 }}
               >
-                {aquariumState.isSleepMode
-                  ? 'Resting softly in bedtime twilight'
-                  : aquariumState.isShadowed
-                  ? 'Quiet shadow mode — ready to brighten on your next pour'
-                  : `${aquariumState.creatures.length} luminous visitors swimming today`}
+                {sheetSubtitle}
               </Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close reef details"
+              accessibilityLabel="Close tank details"
               onPress={onClose}
               style={{
                 width: 40,
@@ -271,7 +405,7 @@ export function ReefInfoSheet({
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Shield size={14} color={colors.aquariumCrest} />
+                  <Shield size={14} color={accentColor} />
                   <Text
                     style={{
                       fontFamily: FONT_FAMILY.semibold,
@@ -348,10 +482,74 @@ export function ReefInfoSheet({
               </View>
             </View>
 
-            {/* Bioluminescent Visitor Collection */}
+            {/* Today's Featured Visitor (Reef only) */}
+            {tankTheme === 'reef' ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  borderRadius: 18,
+                  padding: 12,
+                  backgroundColor: 'rgba(12, 48, 72, 0.62)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(103, 232, 249, 0.36)',
+                  gap: 12,
+                }}
+              >
+                <View
+                  style={{
+                    width: 68,
+                    height: 52,
+                    borderRadius: 14,
+                    backgroundColor: 'rgba(4, 18, 32, 0.78)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <CreatureArtwork
+                    species={aquariumState.dailyFeaturedSpecies}
+                    sizeWidth={56}
+                    sizeHeight={40}
+                    idSuffix="sheet-featured-today"
+                  />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text
+                    style={{
+                      fontFamily: FONT_FAMILY.semibold,
+                      fontSize: 10.5,
+                      letterSpacing: 0.5,
+                      color: accentColor,
+                    }}
+                  >
+                    TODAY&apos;S FEATURED VISITOR
+                  </Text>
+                  <Text
+                    style={{
+                      fontFamily: FONT_FAMILY.bold,
+                      fontSize: 15,
+                      color: '#ECFEFF',
+                    }}
+                  >
+                    {aquariumState.dailyFeaturedLabel}
+                  </Text>
+                  <Text
+                    style={{
+                      fontFamily: FONT_FAMILY.medium,
+                      fontSize: 11,
+                      color: colors.glassTextMuted,
+                    }}
+                  >
+                    Rotates automatically each UTC calendar day
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Collection / Milestones Section */}
             <View style={{ gap: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Sparkles size={14} color={colors.aquariumCrest} />
+                <Sparkles size={14} color={accentColor} />
                 <Text
                   style={{
                     fontFamily: FONT_FAMILY.bold,
@@ -359,131 +557,248 @@ export function ReefInfoSheet({
                     color: '#ECFEFF',
                   }}
                 >
-                  Bioluminescent Visitor Collection
+                  {sectionTitle}
                 </Text>
               </View>
 
-              {VISITOR_COLLECTION.map((visitor) => {
-                const unlocked = streak.currentStreak >= visitor.unlockDay;
-                const daysLeft = Math.max(0, visitor.unlockDay - streak.currentStreak);
-                return (
-                  <View
-                    key={visitor.key}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      borderRadius: 16,
-                      paddingVertical: 10,
-                      paddingHorizontal: 12,
-                      backgroundColor: unlocked
-                        ? 'rgba(11, 51, 69, 0.56)'
-                        : 'rgba(8, 22, 38, 0.48)',
-                      borderWidth: 1,
-                      borderColor: unlocked
-                        ? 'rgba(103, 232, 249, 0.34)'
-                        : 'rgba(148, 163, 184, 0.16)',
-                      gap: 10,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 58,
-                        height: 44,
-                        borderRadius: 12,
-                        backgroundColor: unlocked
-                          ? 'rgba(6, 20, 36, 0.72)'
-                          : 'rgba(4, 12, 22, 0.65)',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        opacity: unlocked ? 1 : 0.34,
-                      }}
-                    >
-                      <CreatureArtwork
-                        species={visitor.species}
-                        sizeWidth={visitor.previewWidth}
-                        sizeHeight={visitor.previewHeight}
-                        idSuffix={`sheet-${visitor.key}`}
-                      />
-                    </View>
-
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text
-                        style={{
-                          fontFamily: FONT_FAMILY.bold,
-                          fontSize: 13,
-                          color: unlocked ? '#ECFEFF' : 'rgba(207, 250, 254, 0.62)',
-                        }}
-                      >
-                        {visitor.title}
-                      </Text>
-                      <Text
-                        numberOfLines={2}
-                        style={{
-                          fontFamily: FONT_FAMILY.medium,
-                          fontSize: 11,
-                          lineHeight: 15,
-                          color: colors.glassTextMuted,
-                        }}
-                      >
-                        {visitor.subtitle}
-                      </Text>
-                    </View>
-
-                    {unlocked ? (
+              {tankTheme === 'reef'
+                ? VISITOR_COLLECTION.map((visitor) => {
+                    const unlocked = streak.currentStreak >= visitor.unlockDay;
+                    const daysLeft = Math.max(0, visitor.unlockDay - streak.currentStreak);
+                    return (
                       <View
+                        key={visitor.key}
                         style={{
                           flexDirection: 'row',
                           alignItems: 'center',
-                          gap: 4,
-                          paddingHorizontal: 8,
-                          paddingVertical: 4,
-                          borderRadius: 999,
-                          backgroundColor: 'rgba(34, 211, 238, 0.16)',
+                          borderRadius: 16,
+                          paddingVertical: 10,
+                          paddingHorizontal: 12,
+                          backgroundColor: unlocked
+                            ? 'rgba(11, 51, 69, 0.56)'
+                            : 'rgba(8, 22, 38, 0.48)',
                           borderWidth: 1,
-                          borderColor: 'rgba(103, 232, 249, 0.36)',
+                          borderColor: unlocked
+                            ? 'rgba(103, 232, 249, 0.34)'
+                            : 'rgba(148, 163, 184, 0.16)',
+                          gap: 10,
                         }}
                       >
-                        <CheckCircle2 size={12} color={colors.aquariumCrest} />
-                        <Text
+                        <View
                           style={{
-                            fontFamily: FONT_FAMILY.semibold,
-                            fontSize: 10.5,
-                            color: colors.aquariumCrest,
+                            width: 58,
+                            height: 44,
+                            borderRadius: 12,
+                            backgroundColor: unlocked
+                              ? 'rgba(6, 20, 36, 0.72)'
+                              : 'rgba(4, 12, 22, 0.65)',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            opacity: unlocked ? 1 : 0.34,
                           }}
                         >
-                          Active
-                        </Text>
+                          <CreatureArtwork
+                            species={visitor.species}
+                            sizeWidth={visitor.previewWidth}
+                            sizeHeight={visitor.previewHeight}
+                            idSuffix={`sheet-${visitor.key}`}
+                          />
+                        </View>
+
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text
+                            style={{
+                              fontFamily: FONT_FAMILY.bold,
+                              fontSize: 13,
+                              color: unlocked ? '#ECFEFF' : 'rgba(207, 250, 254, 0.62)',
+                            }}
+                          >
+                            {visitor.title}
+                          </Text>
+                          <Text
+                            numberOfLines={2}
+                            style={{
+                              fontFamily: FONT_FAMILY.medium,
+                              fontSize: 11,
+                              lineHeight: 15,
+                              color: colors.glassTextMuted,
+                            }}
+                          >
+                            {visitor.subtitle}
+                          </Text>
+                        </View>
+
+                        {unlocked ? (
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingHorizontal: 8,
+                              paddingVertical: 4,
+                              borderRadius: 999,
+                              backgroundColor: 'rgba(34, 211, 238, 0.16)',
+                              borderWidth: 1,
+                              borderColor: 'rgba(103, 232, 249, 0.36)',
+                            }}
+                          >
+                            <CheckCircle2 size={12} color={accentColor} />
+                            <Text
+                              style={{
+                                fontFamily: FONT_FAMILY.semibold,
+                                fontSize: 10.5,
+                                color: accentColor,
+                              }}
+                            >
+                              Active
+                            </Text>
+                          </View>
+                        ) : (
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingHorizontal: 8,
+                              paddingVertical: 4,
+                              borderRadius: 999,
+                              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                              borderWidth: 1,
+                              borderColor: 'rgba(148, 163, 184, 0.22)',
+                            }}
+                          >
+                            <Lock size={11} color={colors.glassTextMuted} />
+                            <Text
+                              style={{
+                                fontFamily: FONT_FAMILY.semibold,
+                                fontSize: 10.5,
+                                color: colors.glassTextMuted,
+                                ...TABULAR_NUMS,
+                              }}
+                            >
+                              {daysLeft}d left
+                            </Text>
+                          </View>
+                        )}
                       </View>
-                    ) : (
+                    );
+                  })
+                : milestones.map((item) => {
+                    const unlocked = streak.currentStreak >= item.unlockDay;
+                    const daysLeft = Math.max(0, item.unlockDay - streak.currentStreak);
+                    return (
                       <View
+                        key={item.key}
                         style={{
                           flexDirection: 'row',
                           alignItems: 'center',
-                          gap: 4,
-                          paddingHorizontal: 8,
-                          paddingVertical: 4,
-                          borderRadius: 999,
-                          backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                          borderRadius: 16,
+                          paddingVertical: 10,
+                          paddingHorizontal: 12,
+                          backgroundColor: unlocked
+                            ? 'rgba(11, 51, 69, 0.56)'
+                            : 'rgba(8, 22, 38, 0.48)',
                           borderWidth: 1,
-                          borderColor: 'rgba(148, 163, 184, 0.22)',
+                          borderColor: unlocked
+                            ? accentBorder
+                            : 'rgba(148, 163, 184, 0.16)',
+                          gap: 10,
                         }}
                       >
-                        <Lock size={11} color={colors.glassTextMuted} />
-                        <Text
+                        <View
                           style={{
-                            fontFamily: FONT_FAMILY.semibold,
-                            fontSize: 10.5,
-                            color: colors.glassTextMuted,
-                            ...TABULAR_NUMS,
+                            width: 44,
+                            height: 44,
+                            borderRadius: 12,
+                            backgroundColor: unlocked
+                              ? 'rgba(6, 20, 36, 0.72)'
+                              : 'rgba(4, 12, 22, 0.65)',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            opacity: unlocked ? 1 : 0.4,
                           }}
                         >
-                          {daysLeft}d left
-                        </Text>
+                          {renderMilestoneIcon(item.icon, unlocked ? accentColor : colors.glassTextMuted)}
+                        </View>
+
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text
+                            style={{
+                              fontFamily: FONT_FAMILY.bold,
+                              fontSize: 13,
+                              color: unlocked ? '#ECFEFF' : 'rgba(207, 250, 254, 0.62)',
+                            }}
+                          >
+                            {item.title}
+                          </Text>
+                          <Text
+                            numberOfLines={2}
+                            style={{
+                              fontFamily: FONT_FAMILY.medium,
+                              fontSize: 11,
+                              lineHeight: 15,
+                              color: colors.glassTextMuted,
+                            }}
+                          >
+                            {item.subtitle}
+                          </Text>
+                        </View>
+
+                        {unlocked ? (
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingHorizontal: 8,
+                              paddingVertical: 4,
+                              borderRadius: 999,
+                              backgroundColor: 'rgba(34, 211, 238, 0.16)',
+                              borderWidth: 1,
+                              borderColor: accentBorder,
+                            }}
+                          >
+                            <CheckCircle2 size={12} color={accentColor} />
+                            <Text
+                              style={{
+                                fontFamily: FONT_FAMILY.semibold,
+                                fontSize: 10.5,
+                                color: accentColor,
+                              }}
+                            >
+                              Active
+                            </Text>
+                          </View>
+                        ) : (
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingHorizontal: 8,
+                              paddingVertical: 4,
+                              borderRadius: 999,
+                              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                              borderWidth: 1,
+                              borderColor: 'rgba(148, 163, 184, 0.22)',
+                            }}
+                          >
+                            <Lock size={11} color={colors.glassTextMuted} />
+                            <Text
+                              style={{
+                                fontFamily: FONT_FAMILY.semibold,
+                                fontSize: 10.5,
+                                color: colors.glassTextMuted,
+                                ...TABULAR_NUMS,
+                              }}
+                            >
+                              {daysLeft}d left
+                            </Text>
+                          </View>
+                        )}
                       </View>
-                    )}
-                  </View>
-                );
-              })}
+                    );
+                  })}
             </View>
 
             {/* Zero-guilt philosophy card */}
@@ -504,98 +819,8 @@ export function ReefInfoSheet({
                   color: '#CCFBF1',
                 }}
               >
-                If a streak pauses, your fish never die — they rest in deeper shadows and brighten the moment you pour again.
+                {philosophyText}
               </Text>
-            </View>
-
-            {/* Integrated 1-tap Evening Energy Check-In */}
-            <View
-              style={{
-                borderRadius: 18,
-                padding: 13,
-                backgroundColor: 'rgba(8, 28, 48, 0.68)',
-                borderWidth: 1,
-                borderColor: colors.glassBorder,
-                gap: 10,
-              }}
-            >
-              <View>
-                <Text
-                  style={{
-                    fontFamily: FONT_FAMILY.bold,
-                    fontSize: 13,
-                    color: '#ECFEFF',
-                  }}
-                >
-                  Evening Energy Check-In
-                </Text>
-                <Text
-                  style={{
-                    fontFamily: FONT_FAMILY.medium,
-                    fontSize: 11,
-                    color: colors.glassTextMuted,
-                    marginTop: 2,
-                  }}
-                >
-                  1-tap reflection before {cutoffTimeLabel} cutoff
-                </Text>
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {ENERGY_OPTIONS.map((opt) => {
-                  const active = selectedEnergy === opt.value;
-                  const accentColor =
-                    opt.value === 'high'
-                      ? '#2DD4BF'
-                      : opt.value === 'ok'
-                      ? colors.aquariumCrest
-                      : '#FBBF24';
-                  const activeBg =
-                    opt.value === 'high'
-                      ? 'rgba(45, 212, 191, 0.2)'
-                      : opt.value === 'ok'
-                      ? 'rgba(34, 211, 238, 0.2)'
-                      : 'rgba(251, 191, 36, 0.18)';
-                  const Icon =
-                    opt.value === 'high'
-                      ? BatteryCharging
-                      : opt.value === 'ok'
-                      ? Battery
-                      : BatteryLow;
-
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Set daily energy to ${opt.label}`}
-                      onPress={() => onSelectEnergy(opt.value)}
-                      style={{
-                        flex: 1,
-                        minHeight: 44,
-                        borderRadius: 13,
-                        backgroundColor: active ? activeBg : 'rgba(6, 20, 36, 0.62)',
-                        borderWidth: 1.5,
-                        borderColor: active ? accentColor : 'rgba(103, 232, 249, 0.16)',
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      <Icon size={16} color={active ? accentColor : colors.glassTextMuted} />
-                      <Text
-                        style={{
-                          fontFamily: FONT_FAMILY.semibold,
-                          fontSize: 13,
-                          color: active ? accentColor : '#CFFAFE',
-                        }}
-                      >
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
             </View>
           </ScrollView>
         </View>

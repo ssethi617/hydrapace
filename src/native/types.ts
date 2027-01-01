@@ -16,6 +16,7 @@ export interface ScheduledReminderSummary {
   body: string;
   primaryActionLabel: string;
   reason: NextReminderPlan['reason'];
+  sound?: string;
 }
 
 export interface HealthSyncSummary {
@@ -43,4 +44,5 @@ export interface ScheduleReminderInput {
   plan: NextReminderPlan;
   profile: UserProfile;
   pacing: PacingEvaluation;
+  streakDays?: number;
 }

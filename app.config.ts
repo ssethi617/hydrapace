@@ -3,7 +3,7 @@ import type { ExpoConfig } from 'expo/config';
 const config: ExpoConfig = {
   name: 'HydraPace',
   slug: 'hydrapace',
-  version: '2.0.0',
+  version: '2.1.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'hydrapace',
@@ -15,7 +15,8 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'com.hydrapace.app',
-    versionCode: 3,
+    versionCode: 4,
+    softwareKeyboardLayoutMode: 'resize',
     adaptiveIcon: {
       backgroundColor: '#0284C7',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -30,8 +31,9 @@ const config: ExpoConfig = {
     favicon: './assets/images/favicon.png',
   },
   plugins: [
-    'expo-router',
+    ['expo-router', { asyncRoutes: false }],
     'expo-sqlite',
+    'expo-sharing',
     'react-native-health-connect',
     [
       'expo-audio',

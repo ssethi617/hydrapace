@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Fish, Moon, Sparkles, Volume2, VolumeX } from 'lucide-react-native';
+import {
+  AlarmClock,
+  Fish,
+  HeartPulse,
+  Moon,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react-native';
 import {
   Pressable,
   StyleSheet,
@@ -28,6 +36,7 @@ import {
   evaluateStreakHistory,
   filterLogsForDate,
   formatClockTime,
+  formatIsoClockTime,
   formatVolume,
   formatVolumeCompact,
   parseTimeToMinutes,
@@ -42,7 +51,19 @@ import {
   subscribeDeviceMotion,
 } from '@/native';
 import { useHydraStore } from '@/store/useHydraStore';
-import { FONT_FAMILY, TABULAR_NUMS } from '@/theme';
+import { FONT_FAMILY, TABULAR_NUMS, useReducedMotion } from '@/theme';
+
+function formatHealthSyncLabel(syncedAt: string | null | undefined, nowMs: number): string {
+  if (!syncedAt) return 'Health · Sync';
+  const parsedMs = new Date(syncedAt).getTime();
+  if (Number.isNaN(parsedMs)) return 'Health synced · Just now';
+  const diffMins = Math.max(0, Math.floor((nowMs - parsedMs) / 60_000));
+  if (diffMins < 1) return 'Health synced · Just now';
+  if (diffMins < 60) return `Health synced · ${diffMins}m ago`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `Health synced · ${diffHours}h ago`;
+  return `Health synced · ${Math.floor(diffHours / 24)}d ago`;
+}
 
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
@@ -50,9 +71,11 @@ export default function TodayScreen() {
 
   const profile = useHydraStore((s) => s.profile);
   const logs = useHydraStore((s) => s.logs);
-  const checkins = useHydraStore((s) => s.checkins);
   const weather = useHydraStore((s) => s.weather);
   const workoutMinutesToday = useHydraStore((s) => s.workoutMinutesToday);
+  const lastNextPlan = useHydraStore((s) => s.lastNextPlan);
+  const lastSyncSummary = useHydraStore((s) => s.lastSyncSummary);
+  const isBusy = useHydraStore((s) => s.isBusy);
   const undoToast = useHydraStore((s) => s.undoToast);
   const statusBanner = useHydraStore((s) => s.statusBanner);
   const ambientSoundEnabled = useHydraStore((s) => s.ambientSoundEnabled);
@@ -65,9 +88,11 @@ export default function TodayScreen() {
   const undoLastLog = useHydraStore((s) => s.undoLastLog);
   const dismissUndoToast = useHydraStore((s) => s.dismissUndoToast);
   const clearStatusBanner = useHydraStore((s) => s.clearStatusBanner);
-  const saveCheckin = useHydraStore((s) => s.saveCheckin);
   const toggleAmbientSound = useHydraStore((s) => s.toggleAmbientSound);
+  const syncHealthNow = useHydraStore((s) => s.syncHealthNow);
   const consumeDeepLinkPour = useHydraStore((s) => s.consumeDeepLinkPour);
+
+  const { reducedMotion } = useReducedMotion(profile.reducedMotion);
 
   const [viewport, setViewport] = useState({ width: 390, height: 844 });
   const [sheetVisible, setSheetVisible] = useState(false);
@@ -78,6 +103,7 @@ export default function TodayScreen() {
   const [holdPreviewMl, setHoldPreviewMl] = useState(0);
   const [tiltSlopeRad, setTiltSlopeRad] = useState(0);
   const [currentDirection, setCurrentDirection] = useState<-1 | 0 | 1>(0);
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
 
   const quickPourTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastMotionUpdateRef = useRef(0);
@@ -92,20 +118,35 @@ export default function TodayScreen() {
 
   useEffect(() => {
     if (!isFocused) return;
+    setNowTickMs(Date.now());
+    const intervalId = setInterval(() => {
+      setNowTickMs(Date.now());
+    }, 60_000);
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [isFocused]);
+
+  useEffect(() => {
+    if (!isFocused || reducedMotion) {
+      setTiltSlopeRad(0);
+      setCurrentDirection(0);
+      return;
+    }
     return subscribeDeviceMotion((physics) => {
       if (physics.shouldTriggerSloshSound) {
         playSloshSound(physics.sloshIntensity);
       }
-      const now = Date.now();
-      if (now - lastMotionUpdateRef.current >= 90) {
-        lastMotionUpdateRef.current = now;
+      const nowMs = Date.now();
+      if (nowMs - lastMotionUpdateRef.current >= 90) {
+        lastMotionUpdateRef.current = nowMs;
         setTiltSlopeRad(physics.waterSlopeRad);
         setCurrentDirection(physics.currentDirection);
       }
     });
-  }, [isFocused]);
+  }, [isFocused, reducedMotion]);
 
-  const now = useMemo(() => new Date(), [logs.length]);
+  const now = useMemo(() => new Date(nowTickMs), [logs.length, nowTickMs]);
   const todayKey = toLocalDateKey(now);
 
   const goal = useMemo(
@@ -135,7 +176,6 @@ export default function TodayScreen() {
   const streak = useMemo(() => {
     const summaries = buildDailySummaries({
       logs,
-      checkins,
       dailyGoalMl: goal.totalGoalMl,
       endDate: now,
       daysCount: 30,
@@ -148,7 +188,7 @@ export default function TodayScreen() {
       })),
       profile.streakFreezes
     );
-  }, [checkins, goal.totalGoalMl, logs, now, profile.streakFreezes]);
+  }, [goal.totalGoalMl, logs, now, profile.streakFreezes]);
 
   const hasPriorHistory = useMemo(
     () => logs.some((l) => toLocalDateKey(new Date(l.timestamp)) !== todayKey),
@@ -163,8 +203,16 @@ export default function TodayScreen() {
         phase: pacing.phase,
         currentStreak: streak.currentStreak,
         hasPriorHistory,
+        dateKey: todayKey,
       }),
-    [goal.totalGoalMl, hasPriorHistory, pacing.consumedEffectiveMl, pacing.phase, streak.currentStreak]
+    [
+      goal.totalGoalMl,
+      hasPriorHistory,
+      pacing.consumedEffectiveMl,
+      pacing.phase,
+      streak.currentStreak,
+      todayKey,
+    ]
   );
 
   const timelineLayout = useMemo(
@@ -296,14 +344,23 @@ export default function TodayScreen() {
     Math.round((displayedMl / Math.max(1, goal.totalGoalMl)) * 100)
   );
   const tabBarHeight = 68 + Math.max(12, insets.bottom);
-  const todayCheckin = checkins.find((c) => c.date === todayKey)?.energyLevel ?? null;
   const dynamicDelta = goal.weatherAdjustmentMl + goal.workoutAdjustmentMl;
+
+  const nextAlarmLabel = lastNextPlan?.scheduledAt
+    ? `Next sip · ${formatIsoClockTime(lastNextPlan.scheduledAt)}`
+    : lastNextPlan?.reason === 'goal_met'
+      ? 'Goal met today'
+      : lastNextPlan?.reason === 'cutoff_reached' || lastNextPlan?.reason === 'sleep_window'
+        ? 'Quiet · Sleep'
+        : null;
+
+  const healthPillLabel = formatHealthSyncLabel(lastSyncSummary?.syncedAt, nowTickMs);
 
   return (
     <View style={styles.root} onLayout={handleLayout}>
       <StatusBar style="light" />
 
-      {/* Edge-to-edge full-screen living Bioluminescent Aquarium */}
+      {/* Edge-to-edge full-screen living aquarium */}
       <BioluminescentAquarium
         width={viewport.width}
         height={viewport.height}
@@ -313,6 +370,8 @@ export default function TodayScreen() {
         tiltSlopeRad={tiltSlopeRad}
         currentDirection={currentDirection}
         effectEvent={lastAquariumEvent}
+        tankTheme={profile.tankTheme}
+        reducedMotion={reducedMotion}
       />
 
       {/* Top 35% Midnight Space Readout Overlay */}
@@ -324,13 +383,15 @@ export default function TodayScreen() {
         ]}
       >
         <View style={styles.headerRow}>
-          <Text style={styles.brandWordmark}>HydraPace</Text>
+          <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.brandWordmark}>
+            HydraPace
+          </Text>
 
           <View style={styles.headerActions}>
             {goal.isDynamicApplied && dynamicDelta > 0 && (
               <View style={styles.dynamicPill}>
                 <Sparkles size={12} color="#67E8F9" />
-                <Text style={styles.dynamicPillText}>
+                <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.dynamicPillText}>
                   +{formatVolumeCompact(dynamicDelta, profile.unit)}
                 </Text>
               </View>
@@ -361,14 +422,16 @@ export default function TodayScreen() {
         </View>
 
         <View pointerEvents="box-none" style={styles.heroReadout}>
-          <Text style={styles.heroPercent}>{displayedPct}%</Text>
-          <Text style={styles.heroVolume}>
+          <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.heroPercent}>
+            {displayedPct}%
+          </Text>
+          <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.heroVolume}>
             {formatVolume(displayedMl, profile.unit)} / {formatVolume(goal.totalGoalMl, profile.unit)}
           </Text>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${streak.currentStreak}-Day Streak, tap to view reef visitors and evening check-in`}
+            accessibilityLabel={`${streak.currentStreak}-Day Streak, tap to view tank details and evening check-in`}
             onPress={() => setReefSheetVisible(true)}
             style={({ pressed }) => [
               styles.streakBadge,
@@ -381,21 +444,73 @@ export default function TodayScreen() {
             ) : (
               <Fish size={14} color="#67E8F9" strokeWidth={2.3} />
             )}
-            <Text style={styles.streakText}>
+            <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.streakText}>
               {streak.currentStreak}-Day Streak
             </Text>
             {aquariumState.isSleepMode ? (
-              <Text style={styles.streakSub}>· Sleep Mode</Text>
+              <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.streakSub}>
+                · Sleep Mode
+              </Text>
             ) : aquariumState.isShadowed ? (
-              <Text style={styles.streakSub}>· Pour to glow</Text>
+              <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.streakSub}>
+                · Pour to glow
+              </Text>
             ) : streak.availableFreezes > 0 ? (
-              <Text style={styles.streakSub}>· {streak.availableFreezes} freeze</Text>
+              <Text allowFontScaling maxFontSizeMultiplier={1.4} style={styles.streakSub}>
+                · {streak.availableFreezes} freeze
+              </Text>
             ) : null}
           </Pressable>
 
+          {/* Compact frosted status pills: Next Alarm & Simplified Health Connect */}
+          <View pointerEvents="box-none" style={styles.metaPillsRow}>
+            {nextAlarmLabel && (
+              <View style={styles.metaPill}>
+                <AlarmClock size={11.5} color="#67E8F9" strokeWidth={2.2} />
+                <Text
+                  allowFontScaling
+                  maxFontSizeMultiplier={1.4}
+                  numberOfLines={1}
+                  style={styles.metaPillText}
+                >
+                  {nextAlarmLabel}
+                </Text>
+              </View>
+            )}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${healthPillLabel}. Tap to sync Health Connect`}
+              disabled={isBusy}
+              onPress={() => {
+                syncHealthNow().catch(() => {});
+              }}
+              style={({ pressed }) => [
+                styles.metaPill,
+                pressed && { opacity: 0.78 },
+                isBusy && { opacity: 0.65 },
+              ]}
+            >
+              <HeartPulse size={11.5} color="#5EEAD4" strokeWidth={2.2} />
+              <Text
+                allowFontScaling
+                maxFontSizeMultiplier={1.4}
+                numberOfLines={1}
+                style={styles.metaPillText}
+              >
+                {healthPillLabel}
+              </Text>
+            </Pressable>
+          </View>
+
           {statusBanner && (
             <Pressable onPress={clearStatusBanner} style={styles.statusChip}>
-              <Text numberOfLines={1} style={styles.statusChipText}>
+              <Text
+                allowFontScaling
+                maxFontSizeMultiplier={1.4}
+                numberOfLines={1}
+                style={styles.statusChipText}
+              >
                 {statusBanner}
               </Text>
             </Pressable>
@@ -430,7 +545,7 @@ export default function TodayScreen() {
 
       <UndoToast
         toast={undoToast}
-        bottomOffset={tabBarHeight + 216}
+        bottomOffset={tabBarHeight + 230}
         onUndo={() => {
           undoLastLog().catch(() => {});
         }}
@@ -442,11 +557,8 @@ export default function TodayScreen() {
         onClose={() => setReefSheetVisible(false)}
         streak={streak}
         aquariumState={aquariumState}
-        selectedEnergy={todayCheckin}
         cutoffTimeLabel={formatClockTime(parseTimeToMinutes(pacing.cutoffTime))}
-        onSelectEnergy={(level) => {
-          saveCheckin(level, todayKey).catch(() => {});
-        }}
+        tankTheme={profile.tankTheme}
       />
 
       <BeverageSheetModal
@@ -526,7 +638,7 @@ const styles = StyleSheet.create({
   },
   heroReadout: {
     alignItems: 'center',
-    marginTop: 14,
+    marginTop: 12,
   },
   heroPercent: {
     fontFamily: FONT_FAMILY.extrabold,
@@ -548,7 +660,7 @@ const styles = StyleSheet.create({
     ...TABULAR_NUMS,
   },
   streakBadge: {
-    marginTop: 11,
+    marginTop: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -573,6 +685,30 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.medium,
     fontSize: 11.5,
     color: 'rgba(207, 250, 254, 0.7)',
+    ...TABULAR_NUMS,
+  },
+  metaPillsRow: {
+    marginTop: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  metaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(6, 20, 36, 0.52)',
+    borderWidth: 1,
+    borderColor: 'rgba(103, 232, 249, 0.22)',
+  },
+  metaPillText: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 11,
+    color: 'rgba(224, 242, 254, 0.88)',
     ...TABULAR_NUMS,
   },
   statusChip: {

@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import * as Location from 'expo-location';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 
@@ -24,19 +25,20 @@ import {
   evaluateStreakHistory,
   filterLogsForDate,
   formatVolumeCompact,
+  getDefaultSoundPackForTheme,
   reduceBackoffEvent,
   toLocalDateKey,
   type BackoffState,
   type BeverageType,
   type ContainerPreset,
-  type DailyCheckin,
   type DrinkLog,
-  type EnergyLevel,
+  type HydraBackupPayloadV1,
   type HydraDeepLinkAction,
   type LogSource,
   type NextReminderPlan,
   type PacingEvaluation,
-  type ThemeMode,
+  type SoundPack,
+  type TankTheme,
   type UnitPreference,
   type UserProfile,
   type WidgetSnapshot,
@@ -50,13 +52,14 @@ import {
   openExactAlarmSettings,
   requestHealthPermissions,
   requestNotificationPermissions,
+  requestPinAndroidWidget,
   runTwoWayHealthSync,
   scheduleExactPacingReminder,
   setAmbientStreamEnabled,
   setSoundEffectsEnabled,
+  setSoundPack as applyNativeSoundPack,
   type AndroidAlarmDiagnostics,
   type HealthSyncSummary,
-  type NotificationActionType,
   type ScheduledReminderSummary,
   type WeatherForecastResult,
 } from '@/native';
@@ -81,7 +84,6 @@ interface HydraStoreState {
   profile: UserProfile;
   presets: ContainerPreset[];
   logs: DrinkLog[];
-  checkins: DailyCheckin[];
   backoffState: BackoffState;
   snoozeUntil: string | null;
   weather: WeatherForecastResult | null;
@@ -90,13 +92,16 @@ interface HydraStoreState {
   lastNextPlan: NextReminderPlan | null;
   lastSyncSummary: HealthSyncSummary | null;
   alarmDiagnostics: AndroidAlarmDiagnostics | null;
+  locationGranted: boolean;
+  healthGranted: boolean;
+  lastDateKey: string;
   widgetSnapshot: WidgetSnapshot | null;
   undoToast: UndoToastState | null;
   statusBanner: string | null;
   ambientSoundEnabled: boolean;
   soundEffectsEnabled: boolean;
   lastAquariumEvent: AquariumEffectEvent | null;
-  pendingDeepLinkPour: HydraDeepLinkAction | null;
+  pendingDeepLinkPour: Extract<HydraDeepLinkAction, { type: 'log' }> | null;
 
   bootstrap: () => Promise<void>;
   completeOnboarding: (params: {
@@ -105,6 +110,8 @@ interface HydraStoreState {
     wakeTime: string;
     bedtime: string;
     primaryContainerMl: number;
+    tankTheme: TankTheme;
+    dynamicGoalsEnabled: boolean;
   }) => Promise<void>;
   logDrink: (params: {
     rawVolumeMl: number;
@@ -123,24 +130,31 @@ interface HydraStoreState {
   undoLastLog: () => Promise<void>;
   dismissUndoToast: () => void;
   clearStatusBanner: () => void;
-  saveCheckin: (energyLevel: EnergyLevel, dateKey?: string) => Promise<void>;
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
-  setThemeMode: (mode: ThemeMode) => Promise<void>;
+  setTankTheme: (theme: TankTheme) => Promise<void>;
+  setSoundPack: (pack: SoundPack) => Promise<void>;
+  setReducedMotion: (enabled: boolean) => Promise<void>;
   toggleAmbientSound: (enabled?: boolean) => Promise<void>;
   toggleSoundEffects: (enabled?: boolean) => Promise<void>;
-  queueDeepLinkPour: (action: HydraDeepLinkAction, dedupeKey?: string) => void;
-  consumeDeepLinkPour: () => HydraDeepLinkAction | null;
+  queueDeepLinkPour: (
+    action: Extract<HydraDeepLinkAction, { type: 'log' }>,
+    dedupeKey?: string
+  ) => void;
+  consumeDeepLinkPour: () => Extract<HydraDeepLinkAction, { type: 'log' }> | null;
   syncExternalWidgetLogs: () => Promise<number>;
+  checkMidnightRolloverAndReschedule: () => Promise<boolean>;
   savePresets: (presets: ContainerPreset[]) => Promise<void>;
   togglePro: (nextIsPro?: boolean) => Promise<void>;
   syncHealthNow: () => Promise<HealthSyncSummary>;
   refreshWeather: () => Promise<WeatherForecastResult>;
   refreshAlarmDiagnostics: () => Promise<AndroidAlarmDiagnostics>;
-  fixExactAlarmSetting: () => Promise<void>;
-  fixBatteryOptimization: () => Promise<void>;
-  requestOnboardingPermissions: () => Promise<{ notifications: boolean; health: boolean }>;
-  simulateNotificationAction: (action: NotificationActionType) => Promise<string>;
-  loadSampleHistory: () => Promise<void>;
+  requestNotificationPermission: () => Promise<boolean>;
+  grantExactAlarmPermission: () => Promise<void>;
+  grantBatteryPermission: () => Promise<void>;
+  requestHealthPermission: () => Promise<boolean>;
+  requestLocationPermission: () => Promise<boolean>;
+  restoreFromBackupPayload: (payload: HydraBackupPayloadV1) => Promise<void>;
+  requestPinWidget: () => Promise<boolean>;
   resetAllData: () => Promise<void>;
 }
 
@@ -167,11 +181,20 @@ async function triggerHaptic(style: 'light' | 'success' | 'warning'): Promise<vo
   }
 }
 
+async function checkLocationGranted(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const res = await Location.getForegroundPermissionsAsync();
+    return Boolean(res.granted);
+  } catch {
+    return false;
+  }
+}
+
 async function recomputeAndPersistSchedule(params: {
   now: Date;
   profile: UserProfile;
   logs: DrinkLog[];
-  checkins: DailyCheckin[];
   backoffState: BackoffState;
   snoozeUntil: string | null;
   weatherHighCelsius: number | null;
@@ -225,7 +248,6 @@ async function recomputeAndPersistSchedule(params: {
 
   const summaries = buildDailySummaries({
     logs: params.logs,
-    checkins: params.checkins,
     dailyGoalMl: goal.totalGoalMl,
     endDate: params.now,
     daysCount: 30,
@@ -258,12 +280,22 @@ async function recomputeAndPersistSchedule(params: {
       plan,
       profile: params.profile,
       pacing,
+      streakDays: streak.currentStreak,
     });
   } catch {
     // Non-fatal: reminder scheduling must never block app launch or logging.
   }
 
   return { pacing, plan, reminderSummary, widgetSnapshot, reminderState };
+}
+
+function hasLogSetChanged(prev: DrinkLog[], next: DrinkLog[]): boolean {
+  if (prev.length !== next.length) return true;
+  const prevIds = new Set(prev.map((l) => l.id));
+  for (const item of next) {
+    if (!prevIds.has(item.id)) return true;
+  }
+  return false;
 }
 
 export const useHydraStore = create<HydraStoreState>((set, get) => ({
@@ -273,7 +305,6 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
   profile: { ...DEFAULT_USER_PROFILE },
   presets: createDefaultPresets(DEFAULT_USER_PROFILE.primaryContainerMl),
   logs: [],
-  checkins: [],
   backoffState: createInitialBackoffState(),
   snoozeUntil: DEFAULT_REMINDER_STATE.snoozeUntil,
   weather: null,
@@ -282,6 +313,9 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
   lastNextPlan: null,
   lastSyncSummary: null,
   alarmDiagnostics: null,
+  locationGranted: false,
+  healthGranted: false,
+  lastDateKey: toLocalDateKey(new Date()),
   widgetSnapshot: null,
   undoToast: null,
   statusBanner: null,
@@ -295,21 +329,21 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
     try {
       const repo = await getHydraRepository();
       const fallbackDiagnostics: AndroidAlarmDiagnostics = {
-        platform: Platform.OS === 'android' ? 'android' : 'ios',
+        platform: Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ? 'ios' : 'web',
         exactAlarmAllowed: Platform.OS !== 'android',
         batteryOptimizationIgnored: Platform.OS !== 'android',
         notificationsAllowed: false,
         bootReceiverRegistered: true,
       };
-      const [profileRaw, presets, initialLogs, checkins, reminderState, diagnostics, sensory] =
+      const [profileRaw, presets, initialLogs, reminderState, diagnostics, sensory, locGranted] =
         await Promise.all([
           repo.getProfile(),
           repo.getPresets(),
           repo.listDrinkLogs(),
-          repo.listDailyCheckins(),
           repo.getReminderState(),
           checkAndroidAlarmDiagnostics().catch(() => fallbackDiagnostics),
           loadSensoryPreferences().catch(() => ({ ...DEFAULT_SENSORY_PREFERENCES })),
+          checkLocationGranted(),
         ]);
 
       let logs = initialLogs;
@@ -328,6 +362,7 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
                   source: 'widget',
                 })
               );
+              existingIds.add(entry.id);
             }
           }
           logs = await repo.listDrinkLogs();
@@ -336,22 +371,26 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
         // Non-fatal: widget queue sync will retry on foreground.
       }
 
-      setSoundEffectsEnabled(sensory.soundEffectsEnabled);
-      setAmbientStreamEnabled(sensory.ambientSoundEnabled).catch(() => {});
-
       const isPro = await checkProEntitlement(profileRaw.isPro).catch(() => profileRaw.isPro);
-      const profile: UserProfile = { ...profileRaw, isPro };
+      const profile: UserProfile = { ...profileRaw, isPro, themeMode: 'dark' };
+      const effectiveSfxEnabled = profile.soundPack !== 'quiet' && sensory.soundEffectsEnabled;
+      const effectiveAmbientEnabled = profile.soundPack !== 'quiet' && sensory.ambientSoundEnabled;
+
+      applyNativeSoundPack(profile.soundPack);
+      setSoundEffectsEnabled(effectiveSfxEnabled);
+      setAmbientStreamEnabled(effectiveAmbientEnabled).catch(() => {});
+
       const backoffState: BackoffState = {
         consecutiveIgnores: reminderState.consecutiveIgnores,
         intervalMultiplier: reminderState.intervalMultiplier,
         pausedUntilWindow: reminderState.pausedUntilWindow,
       };
 
+      const now = new Date();
       const computed = await recomputeAndPersistSchedule({
-        now: new Date(),
+        now,
         profile,
         logs,
-        checkins,
         backoffState,
         snoozeUntil: reminderState.snoozeUntil,
         weatherHighCelsius: null,
@@ -364,7 +403,6 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
         profile,
         presets,
         logs,
-        checkins,
         backoffState: {
           consecutiveIgnores: computed.reminderState.consecutiveIgnores,
           intervalMultiplier: computed.reminderState.intervalMultiplier,
@@ -375,8 +413,10 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
         lastScheduledReminder: computed.reminderSummary,
         widgetSnapshot: computed.widgetSnapshot,
         alarmDiagnostics: diagnostics,
-        ambientSoundEnabled: sensory.ambientSoundEnabled,
-        soundEffectsEnabled: sensory.soundEffectsEnabled,
+        locationGranted: locGranted,
+        lastDateKey: toLocalDateKey(now),
+        ambientSoundEnabled: effectiveAmbientEnabled,
+        soundEffectsEnabled: effectiveSfxEnabled,
       });
     } catch (err) {
       console.error('[HydraPace] bootstrap failed:', err);
@@ -387,8 +427,17 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
     }
   },
 
-  completeOnboarding: async ({ unit, weightKg, wakeTime, bedtime, primaryContainerMl }) => {
+  completeOnboarding: async ({
+    unit,
+    weightKg,
+    wakeTime,
+    bedtime,
+    primaryContainerMl,
+    tankTheme,
+    dynamicGoalsEnabled,
+  }) => {
     const repo = await getHydraRepository();
+    const soundPack = getDefaultSoundPackForTheme(tankTheme);
     const nextProfile: UserProfile = {
       ...get().profile,
       unit,
@@ -396,10 +445,22 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       wakeTime,
       bedtime,
       primaryContainerMl,
+      tankTheme,
+      soundPack,
+      isPro: dynamicGoalsEnabled,
+      themeMode: 'dark',
       cutoffMinutesBeforeBed: 120,
       onboardingCompleted: true,
     };
     await repo.saveProfile(nextProfile);
+
+    applyNativeSoundPack(soundPack);
+    setSoundEffectsEnabled(true);
+    await saveSensoryPreferences({
+      ambientSoundEnabled: get().ambientSoundEnabled,
+      soundEffectsEnabled: true,
+      soundPack,
+    }).catch(() => {});
 
     const existingPresets = get().presets;
     const nextPresets = existingPresets.map((preset) =>
@@ -407,11 +468,11 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
     );
     await repo.savePresets(nextPresets);
 
+    const now = new Date();
     const computed = await recomputeAndPersistSchedule({
-      now: new Date(),
+      now,
       profile: nextProfile,
       logs: get().logs,
-      checkins: get().checkins,
       backoffState: createInitialBackoffState(),
       snoozeUntil: null,
       weatherHighCelsius: get().weather?.highCelsius ?? null,
@@ -427,7 +488,13 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       lastNextPlan: computed.plan,
       lastScheduledReminder: computed.reminderSummary,
       widgetSnapshot: computed.widgetSnapshot,
+      lastDateKey: toLocalDateKey(now),
+      soundEffectsEnabled: true,
     });
+
+    if (dynamicGoalsEnabled) {
+      void get().refreshWeather().catch(() => {});
+    }
   },
 
   logDrink: async ({ rawVolumeMl, beverageType, timestamp, source = 'app', showUndo = true }) => {
@@ -450,7 +517,6 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       now,
       profile: get().profile,
       logs,
-      checkins: get().checkins,
       backoffState: resetBackoff,
       snoozeUntil: null,
       weatherHighCelsius: get().weather?.highCelsius ?? null,
@@ -491,6 +557,7 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       lastScheduledReminder: computed.reminderSummary,
       widgetSnapshot: computed.widgetSnapshot,
       undoToast: toast,
+      lastDateKey: toLocalDateKey(now),
       lastAquariumEvent: {
         id: createId('vfx'),
         beverageType,
@@ -520,13 +587,30 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       .logs.map((l) => (l.id === id ? updated : l))
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 
+    const now = new Date();
+    const goal = calculateDynamicGoal({
+      weightKg: get().profile.weightKg,
+      isPro: get().profile.isPro,
+      dailyHighCelsius: get().weather?.highCelsius ?? null,
+      workoutMinutes: get().workoutMinutesToday,
+    });
+    const pacing = evaluatePacingStatus({
+      now,
+      profile: get().profile,
+      totalGoalMl: goal.totalGoalMl,
+      todayLogs: filterLogsForDate(logs, toLocalDateKey(now)),
+    });
+    const activeDeficit = pacing.activeWindow
+      ? (pacing.windows.find((w) => w.name === pacing.activeWindow)?.deficitMl ?? 0)
+      : 0;
+    const nextSnooze = activeDeficit > 0 ? null : get().snoozeUntil;
+
     const computed = await recomputeAndPersistSchedule({
-      now: new Date(),
+      now,
       profile: get().profile,
       logs,
-      checkins: get().checkins,
       backoffState: get().backoffState,
-      snoozeUntil: get().snoozeUntil,
+      snoozeUntil: nextSnooze,
       weatherHighCelsius: get().weather?.highCelsius ?? null,
       workoutMinutesToday: get().workoutMinutesToday,
     });
@@ -534,6 +618,7 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
     await triggerHaptic('light');
     set({
       logs,
+      snoozeUntil: nextSnooze,
       lastNextPlan: computed.plan,
       lastScheduledReminder: computed.reminderSummary,
       widgetSnapshot: computed.widgetSnapshot,
@@ -545,19 +630,37 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
     const repo = await getHydraRepository();
     await repo.deleteDrinkLog(id);
     const logs = get().logs.filter((l) => l.id !== id);
+    const now = new Date();
+    const goal = calculateDynamicGoal({
+      weightKg: get().profile.weightKg,
+      isPro: get().profile.isPro,
+      dailyHighCelsius: get().weather?.highCelsius ?? null,
+      workoutMinutes: get().workoutMinutesToday,
+    });
+    const pacing = evaluatePacingStatus({
+      now,
+      profile: get().profile,
+      totalGoalMl: goal.totalGoalMl,
+      todayLogs: filterLogsForDate(logs, toLocalDateKey(now)),
+    });
+    const activeDeficit = pacing.activeWindow
+      ? (pacing.windows.find((w) => w.name === pacing.activeWindow)?.deficitMl ?? 0)
+      : 0;
+    const nextSnooze = activeDeficit > 0 ? null : get().snoozeUntil;
+
     const computed = await recomputeAndPersistSchedule({
-      now: new Date(),
+      now,
       profile: get().profile,
       logs,
-      checkins: get().checkins,
       backoffState: get().backoffState,
-      snoozeUntil: get().snoozeUntil,
+      snoozeUntil: nextSnooze,
       weatherHighCelsius: get().weather?.highCelsius ?? null,
       workoutMinutesToday: get().workoutMinutesToday,
     });
     await triggerHaptic('light');
     set((state) => ({
       logs,
+      snoozeUntil: nextSnooze,
       lastNextPlan: computed.plan,
       lastScheduledReminder: computed.reminderSummary,
       widgetSnapshot: computed.widgetSnapshot,
@@ -586,23 +689,14 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
 
   clearStatusBanner: () => set({ statusBanner: null }),
 
-  saveCheckin: async (energyLevel, dateKey) => {
-    const repo = await getHydraRepository();
-    const targetDate = dateKey ?? toLocalDateKey(new Date());
-    const entry: DailyCheckin = { date: targetDate, energyLevel };
-    await repo.upsertDailyCheckin(entry);
-    const existing = get().checkins;
-    const exists = existing.some((c) => c.date === targetDate);
-    const nextCheckins = exists
-      ? existing.map((c) => (c.date === targetDate ? entry : c))
-      : [...existing, entry].sort((a, b) => a.date.localeCompare(b.date));
-    await triggerHaptic('light');
-    set({ checkins: nextCheckins });
-  },
-
   updateProfile: async (patch) => {
     const repo = await getHydraRepository();
-    const nextProfile: UserProfile = { ...get().profile, ...patch, id: 1 };
+    const nextProfile: UserProfile = {
+      ...get().profile,
+      ...patch,
+      id: 1,
+      themeMode: 'dark',
+    };
     await repo.saveProfile(nextProfile);
 
     let nextPresets = get().presets;
@@ -617,7 +711,6 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       now: new Date(),
       profile: nextProfile,
       logs: get().logs,
-      checkins: get().checkins,
       backoffState: get().backoffState,
       snoozeUntil: get().snoozeUntil,
       weatherHighCelsius: get().weather?.highCelsius ?? null,
@@ -633,11 +726,47 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
     });
   },
 
-  setThemeMode: async (mode) => {
-    await get().updateProfile({ themeMode: mode });
+  setTankTheme: async (theme) => {
+    const currentPack = get().profile.soundPack;
+    const nextPack: SoundPack =
+      currentPack === 'quiet' ? 'quiet' : getDefaultSoundPackForTheme(theme);
+    await get().updateProfile({ tankTheme: theme, soundPack: nextPack });
+    applyNativeSoundPack(nextPack);
+    const nextSfx = nextPack !== 'quiet' && get().soundEffectsEnabled;
+    setSoundEffectsEnabled(nextSfx);
+    await saveSensoryPreferences({
+      ambientSoundEnabled: nextPack === 'quiet' ? false : get().ambientSoundEnabled,
+      soundEffectsEnabled: nextSfx,
+      soundPack: nextPack,
+    }).catch(() => {});
+  },
+
+  setSoundPack: async (pack) => {
+    await get().updateProfile({ soundPack: pack });
+    applyNativeSoundPack(pack);
+    const sfxEnabled = pack !== 'quiet';
+    const nextAmbient = sfxEnabled ? get().ambientSoundEnabled : false;
+    setSoundEffectsEnabled(sfxEnabled);
+    await setAmbientStreamEnabled(nextAmbient).catch(() => {});
+    set({ soundEffectsEnabled: sfxEnabled, ambientSoundEnabled: nextAmbient });
+    await saveSensoryPreferences({
+      ambientSoundEnabled: nextAmbient,
+      soundEffectsEnabled: sfxEnabled,
+      soundPack: pack,
+    }).catch(() => {});
+  },
+
+  setReducedMotion: async (enabled) => {
+    await get().updateProfile({ reducedMotion: enabled });
   },
 
   toggleAmbientSound: async (enabled) => {
+    const currentPack = get().profile.soundPack;
+    if (currentPack === 'quiet') {
+      set({ ambientSoundEnabled: false });
+      await setAmbientStreamEnabled(false).catch(() => {});
+      return;
+    }
     const nextEnabled = enabled ?? !get().ambientSoundEnabled;
     const nextPrefs = {
       ambientSoundEnabled: nextEnabled,
@@ -701,12 +830,12 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       }
 
       const freshLogs = await repo.listDrinkLogs();
-      if (freshLogs.length !== existingBefore.length || pending.length > 0) {
+      if (hasLogSetChanged(existingBefore, freshLogs) || pending.length > 0) {
+        const now = new Date();
         const computed = await recomputeAndPersistSchedule({
-          now: new Date(),
+          now,
           profile: get().profile,
           logs: freshLogs,
-          checkins: get().checkins,
           backoffState: get().backoffState,
           snoozeUntil: get().snoozeUntil,
           weatherHighCelsius: get().weather?.highCelsius ?? null,
@@ -717,13 +846,44 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
           lastNextPlan: computed.plan,
           lastScheduledReminder: computed.reminderSummary,
           widgetSnapshot: computed.widgetSnapshot,
+          lastDateKey: toLocalDateKey(now),
         });
-        return Math.max(pending.length, freshLogs.length - existingBefore.length);
+        return Math.max(pending.length, Math.abs(freshLogs.length - existingBefore.length));
       }
       return 0;
     } catch {
       return 0;
     }
+  },
+
+  checkMidnightRolloverAndReschedule: async () => {
+    if (!get().initialized) return false;
+    const now = new Date();
+    const currentKey = toLocalDateKey(now);
+    if (currentKey === get().lastDateKey) {
+      return false;
+    }
+    const freshBackoff = createInitialBackoffState();
+    const computed = await recomputeAndPersistSchedule({
+      now,
+      profile: get().profile,
+      logs: get().logs,
+      backoffState: freshBackoff,
+      snoozeUntil: null,
+      weatherHighCelsius: null,
+      workoutMinutesToday: 0,
+    });
+    set({
+      lastDateKey: currentKey,
+      backoffState: freshBackoff,
+      snoozeUntil: null,
+      workoutMinutesToday: 0,
+      weather: null,
+      lastNextPlan: computed.plan,
+      lastScheduledReminder: computed.reminderSummary,
+      widgetSnapshot: computed.widgetSnapshot,
+    });
+    return true;
   },
 
   savePresets: async (presets) => {
@@ -754,7 +914,6 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
         now: new Date(),
         profile: get().profile,
         logs,
-        checkins: get().checkins,
         backoffState: get().backoffState,
         snoozeUntil: get().snoozeUntil,
         weatherHighCelsius: get().weather?.highCelsius ?? null,
@@ -764,10 +923,11 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
         logs,
         workoutMinutesToday: summary.workoutMinutesToday,
         lastSyncSummary: summary,
+        healthGranted: true,
         lastNextPlan: computed.plan,
         lastScheduledReminder: computed.reminderSummary,
         widgetSnapshot: computed.widgetSnapshot,
-        statusBanner: `${summary.provider}: +${summary.importedCount} imported, ${summary.uploadedCount} sent, ${summary.skippedOwnSource + summary.skippedDuplicate} duplicates prevented.`,
+        statusBanner: 'Health Connect synced.',
       });
       return summary;
     } finally {
@@ -781,7 +941,6 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       now: new Date(),
       profile: get().profile,
       logs: get().logs,
-      checkins: get().checkins,
       backoffState: get().backoffState,
       snoozeUntil: get().snoozeUntil,
       weatherHighCelsius: result.highCelsius,
@@ -798,192 +957,110 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
 
   refreshAlarmDiagnostics: async () => {
     const diagnostics = await checkAndroidAlarmDiagnostics();
-    set({ alarmDiagnostics: diagnostics });
+    const locGranted = await checkLocationGranted();
+    set({ alarmDiagnostics: diagnostics, locationGranted: locGranted });
     return diagnostics;
   },
 
-  fixExactAlarmSetting: async () => {
+  requestNotificationPermission: async () => {
+    const res = await requestNotificationPermissions();
+    const diagnostics = await checkAndroidAlarmDiagnostics();
+    set({ alarmDiagnostics: diagnostics });
+    return res.granted;
+  },
+
+  grantExactAlarmPermission: async () => {
     await openExactAlarmSettings();
     const diagnostics = await checkAndroidAlarmDiagnostics();
     set({ alarmDiagnostics: diagnostics });
   },
 
-  fixBatteryOptimization: async () => {
+  grantBatteryPermission: async () => {
     await openBatteryOptimizationSettings();
     const diagnostics = await checkAndroidAlarmDiagnostics();
     set({ alarmDiagnostics: diagnostics });
   },
 
-  requestOnboardingPermissions: async () => {
-    const [notif, health] = await Promise.all([
-      requestNotificationPermissions(),
-      requestHealthPermissions(),
-    ]);
-    const diagnostics = await checkAndroidAlarmDiagnostics();
-    set({ alarmDiagnostics: diagnostics });
-    return { notifications: notif.granted, health };
+  requestHealthPermission: async () => {
+    const granted = await requestHealthPermissions();
+    set({ healthGranted: granted });
+    return granted;
   },
 
-  simulateNotificationAction: async (action) => {
-    const now = new Date();
-    const profile = get().profile;
-    if (action === 'log') {
-      const logged = await get().logDrink({
-        rawVolumeMl: profile.primaryContainerMl,
-        beverageType: 'water',
-        timestamp: now,
-        source: 'notification',
-      });
-      const label = formatVolumeCompact(logged.effectiveVolumeMl, profile.unit);
-      const msg = `Zero-open notification logged +${label}, refreshed widget snapshot & reset backoff.`;
-      set({ statusBanner: msg });
-      return msg;
+  requestLocationPermission: async () => {
+    if (Platform.OS === 'web') {
+      set({ locationGranted: true });
+      return true;
     }
-
-    if (action === 'snooze') {
-      const snoozeUntil = new Date(now.getTime() + 30 * 60_000).toISOString();
-      const nextBackoff = reduceBackoffEvent(get().backoffState, { type: 'NOTIFICATION_SNOOZED' });
-      const computed = await recomputeAndPersistSchedule({
-        now,
-        profile,
-        logs: get().logs,
-        checkins: get().checkins,
-        backoffState: nextBackoff,
-        snoozeUntil,
-        weatherHighCelsius: get().weather?.highCelsius ?? null,
-        workoutMinutesToday: get().workoutMinutesToday,
-      });
-      const msg = 'Snoozed 30m — ignore counter cleared.';
-      set({
-        backoffState: nextBackoff,
-        snoozeUntil,
-        lastNextPlan: computed.plan,
-        lastScheduledReminder: computed.reminderSummary,
-        widgetSnapshot: computed.widgetSnapshot,
-        statusBanner: msg,
-      });
-      return msg;
+    try {
+      const res = await Location.requestForegroundPermissionsAsync();
+      set({ locationGranted: res.granted });
+      if (res.granted && get().profile.isPro) {
+        void get().refreshWeather().catch(() => {});
+      }
+      return res.granted;
+    } catch {
+      return false;
     }
-
-    const goal = calculateDynamicGoal({
-      weightKg: profile.weightKg,
-      isPro: profile.isPro,
-      dailyHighCelsius: get().weather?.highCelsius ?? null,
-      workoutMinutes: get().workoutMinutesToday,
-    });
-    const pacing = evaluatePacingStatus({
-      now,
-      profile,
-      totalGoalMl: goal.totalGoalMl,
-      todayLogs: filterLogsForDate(get().logs, toLocalDateKey(now)),
-    });
-    const nextBackoff = reduceBackoffEvent(get().backoffState, {
-      type: 'NOTIFICATION_IGNORED',
-      nextWindow: pacing.nextWindowName,
-    });
-    const computed = await recomputeAndPersistSchedule({
-      now,
-      profile,
-      logs: get().logs,
-      checkins: get().checkins,
-      backoffState: nextBackoff,
-      snoozeUntil: null,
-      weatherHighCelsius: get().weather?.highCelsius ?? null,
-      workoutMinutesToday: get().workoutMinutesToday,
-    });
-    const msg =
-      nextBackoff.consecutiveIgnores >= 2
-        ? nextBackoff.pausedUntilWindow
-          ? `${nextBackoff.consecutiveIgnores} ignores reached — interval doubled (${nextBackoff.intervalMultiplier}×) and paused until ${nextBackoff.pausedUntilWindow}.`
-          : `${nextBackoff.consecutiveIgnores} ignores reached — interval doubled (${nextBackoff.intervalMultiplier}×); paused for remainder of evening until tomorrow.`
-        : `Ignore ${nextBackoff.consecutiveIgnores}/2 recorded — next ignore triggers adaptive backoff.`;
-    set({
-      backoffState: nextBackoff,
-      snoozeUntil: null,
-      lastNextPlan: computed.plan,
-      lastScheduledReminder: computed.reminderSummary,
-      widgetSnapshot: computed.widgetSnapshot,
-      statusBanner: msg,
-    });
-    return msg;
   },
 
-  loadSampleHistory: async () => {
+  restoreFromBackupPayload: async (payload) => {
     const repo = await getHydraRepository();
+    await repo.replaceAllFromBackup(payload);
+    const [profile, presets, logs, reminderState] = await Promise.all([
+      repo.getProfile(),
+      repo.getPresets(),
+      repo.listDrinkLogs(),
+      repo.getReminderState(),
+    ]);
     const now = new Date();
-    const profile = get().profile;
-    const goal = calculateDynamicGoal({
-      weightKg: profile.weightKg,
-      isPro: profile.isPro,
-      dailyHighCelsius: null,
-      workoutMinutes: 0,
-    }).totalGoalMl;
-
-    const existingDates = new Set(get().logs.map((l) => toLocalDateKey(new Date(l.timestamp))));
-    const energyPattern: EnergyLevel[] = ['high', 'high', 'ok', 'high', 'low', 'ok', 'high', 'high', 'high', 'ok'];
-    const ratioPattern = [1.05, 1.0, 0.85, 1.08, 0.62, 1.0, 1.02, 1.12, 1.0, 0.94];
-
-    for (let daysAgo = 10; daysAgo >= 1; daysAgo -= 1) {
-      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo);
-      const dateKey = toLocalDateKey(date);
-      if (existingDates.has(dateKey)) continue;
-
-      const ratio = ratioPattern[daysAgo % ratioPattern.length] ?? 1;
-      const targetDayMl = Math.round(goal * ratio);
-      const morningMl = Math.round(targetDayMl * 0.45);
-      const afternoonMl = Math.round(targetDayMl * 0.35);
-      const eveningMl = Math.max(0, targetDayMl - morningMl - afternoonMl);
-
-      const sampleEntries: Array<{ hour: number; type: BeverageType; vol: number }> = [
-        { hour: 8, type: 'water', vol: morningMl },
-        { hour: 10, type: 'coffee', vol: 250 },
-        { hour: 14, type: daysAgo % 3 === 0 ? 'electrolytes' : 'water', vol: afternoonMl },
-      ];
-      if (eveningMl > 100) {
-        sampleEntries.push({ hour: 18, type: daysAgo % 4 === 0 ? 'tea' : 'water', vol: eveningMl });
-      }
-      if (daysAgo === 5) {
-        sampleEntries.push({ hour: 19, type: 'alcohol', vol: 355 });
-      }
-
-      for (const entry of sampleEntries) {
-        const ts = new Date(date.getFullYear(), date.getMonth(), date.getDate(), entry.hour, 15);
-        await repo.insertDrinkLog(
-          createDrinkLogRecord({
-            id: `sample-${dateKey}-${entry.hour}`,
-            timestamp: ts.toISOString(),
-            beverageType: entry.type,
-            rawVolumeMl: entry.vol,
-            source: entry.hour === 14 ? 'notification' : 'app',
-          })
-        );
-      }
-
-      await repo.upsertDailyCheckin({
-        date: dateKey,
-        energyLevel: energyPattern[daysAgo % energyPattern.length] ?? 'ok',
-      });
-    }
-
-    const [logs, checkins] = await Promise.all([repo.listDrinkLogs(), repo.listDailyCheckins()]);
+    const backoffState: BackoffState = {
+      consecutiveIgnores: reminderState.consecutiveIgnores,
+      intervalMultiplier: reminderState.intervalMultiplier,
+      pausedUntilWindow: reminderState.pausedUntilWindow,
+    };
     const computed = await recomputeAndPersistSchedule({
       now,
       profile,
       logs,
-      checkins,
-      backoffState: get().backoffState,
-      snoozeUntil: get().snoozeUntil,
+      backoffState,
+      snoozeUntil: reminderState.snoozeUntil,
       weatherHighCelsius: get().weather?.highCelsius ?? null,
       workoutMinutesToday: get().workoutMinutesToday,
     });
+    const nextSfx = profile.soundPack !== 'quiet';
+    const nextAmbient = nextSfx ? get().ambientSoundEnabled : false;
+    applyNativeSoundPack(profile.soundPack);
+    setSoundEffectsEnabled(nextSfx);
+    await setAmbientStreamEnabled(nextAmbient).catch(() => {});
+    await saveSensoryPreferences({
+      ambientSoundEnabled: nextAmbient,
+      soundEffectsEnabled: nextSfx,
+      soundPack: profile.soundPack,
+    }).catch(() => {});
+
     set({
+      profile,
+      presets,
       logs,
-      checkins,
+      backoffState: {
+        consecutiveIgnores: computed.reminderState.consecutiveIgnores,
+        intervalMultiplier: computed.reminderState.intervalMultiplier,
+        pausedUntilWindow: computed.reminderState.pausedUntilWindow,
+      },
+      snoozeUntil: computed.reminderState.snoozeUntil,
       lastNextPlan: computed.plan,
       lastScheduledReminder: computed.reminderSummary,
       widgetSnapshot: computed.widgetSnapshot,
-      statusBanner: 'Loaded 10 days of sample history & energy check-ins.',
+      lastDateKey: toLocalDateKey(now),
+      ambientSoundEnabled: nextAmbient,
+      soundEffectsEnabled: nextSfx,
+      statusBanner: `Backup restored (${logs.length} logs).`,
     });
+  },
+
+  requestPinWidget: async () => {
+    return await requestPinAndroidWidget();
   },
 
   resetAllData: async () => {
@@ -991,12 +1068,18 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
     await repo.clearAllData();
     const freshProfile = await repo.getProfile();
     const freshPresets = await repo.getPresets();
+    applyNativeSoundPack(freshProfile.soundPack);
+    setSoundEffectsEnabled(true);
     await setAmbientStreamEnabled(false).catch(() => {});
+    await saveSensoryPreferences({
+      ambientSoundEnabled: false,
+      soundEffectsEnabled: true,
+      soundPack: freshProfile.soundPack,
+    }).catch(() => {});
     set({
       profile: freshProfile,
       presets: freshPresets,
       logs: [],
-      checkins: [],
       backoffState: createInitialBackoffState(),
       snoozeUntil: null,
       weather: null,
@@ -1010,6 +1093,8 @@ export const useHydraStore = create<HydraStoreState>((set, get) => ({
       lastAquariumEvent: null,
       pendingDeepLinkPour: null,
       ambientSoundEnabled: false,
+      soundEffectsEnabled: true,
+      lastDateKey: toLocalDateKey(new Date()),
     });
   },
 }));

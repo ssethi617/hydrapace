@@ -1,18 +1,31 @@
 import Storage from 'expo-sqlite/kv-store';
 
+import type { SoundPack } from '@/domain';
+
 export interface SensoryPreferences {
   ambientSoundEnabled: boolean;
   soundEffectsEnabled: boolean;
+  soundPack?: SoundPack;
 }
 
 export const DEFAULT_SENSORY_PREFERENCES: SensoryPreferences = {
   ambientSoundEnabled: false,
   soundEffectsEnabled: true,
+  soundPack: 'crystal_stream',
 };
 
 const SENSORY_PREFS_KEY = 'hydrapace_sensory_preferences';
 
 let cachedPrefs: SensoryPreferences | null = null;
+
+function isSoundPack(value: unknown): value is SoundPack {
+  return (
+    value === 'crystal_stream' ||
+    value === 'glacier_ice' ||
+    value === 'raindrop' ||
+    value === 'quiet'
+  );
+}
 
 function parseSensoryPreferences(raw: string): SensoryPreferences {
   const parsed: unknown = JSON.parse(raw);
@@ -27,7 +40,11 @@ function parseSensoryPreferences(raw: string): SensoryPreferences {
     'soundEffectsEnabled' in parsed && typeof parsed.soundEffectsEnabled === 'boolean'
       ? parsed.soundEffectsEnabled
       : DEFAULT_SENSORY_PREFERENCES.soundEffectsEnabled;
-  return { ambientSoundEnabled, soundEffectsEnabled };
+  const soundPack =
+    'soundPack' in parsed && isSoundPack(parsed.soundPack)
+      ? parsed.soundPack
+      : 'crystal_stream';
+  return { ambientSoundEnabled, soundEffectsEnabled, soundPack };
 }
 
 export async function loadSensoryPreferences(): Promise<SensoryPreferences> {
@@ -48,9 +65,13 @@ export async function loadSensoryPreferences(): Promise<SensoryPreferences> {
 }
 
 export async function saveSensoryPreferences(prefs: SensoryPreferences): Promise<void> {
+  const soundPack: SoundPack = isSoundPack(prefs.soundPack)
+    ? prefs.soundPack
+    : cachedPrefs?.soundPack ?? 'crystal_stream';
   const next: SensoryPreferences = {
     ambientSoundEnabled: Boolean(prefs.ambientSoundEnabled),
     soundEffectsEnabled: Boolean(prefs.soundEffectsEnabled),
+    soundPack,
   };
   cachedPrefs = next;
   try {
